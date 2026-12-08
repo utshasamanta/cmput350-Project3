@@ -426,10 +426,17 @@ int main(int argc, char* argv[]) {
     std::cout << "Usage: " << argv[0] << " [-path resource_path]\n";
     std::cout << "Using resource path: " << gResourcePath << "\n";
 
+<<<<<<< HEAD
     if (!gResourcePath.empty() && gResourcePath.back() != '/') {
         gResourcePath += '/';
     }
     Engine engine(1024, 768, "The Upside Down");
+=======
+    // Engine test code
+    Engine engine(1024, 768, "Test Engine");
+    auto scene = engine.MakeScene();
+    auto& sm = scene->GetSystemManager();
+>>>>>>> 8f7cb91 (set up the baseline sceneview)
 
     engine.GetWindowManager().GetWindow()->setFramerateLimit(60);
 
@@ -534,8 +541,11 @@ int main(int argc, char* argv[]) {
     entityManager.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
 
     // Add all systems
+<<<<<<< HEAD
     auto& sm = engine.GetSystemManager();
     sm.AddSystem(std::make_unique<Game::SceneManagerSystem<COMPONENTS>>());
+=======
+>>>>>>> 8f7cb91 (set up the baseline sceneview)
     sm.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::InputSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::GravitySystem<COMPONENTS>>());
@@ -548,6 +558,7 @@ int main(int argc, char* argv[]) {
     sm.AddSystem(std::make_unique<ECSEngine::SpawnSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<Game::OverlaySystem<COMPONENTS>>());
 
+    engine.AddScene(scene);
     engine.Run();
     return 0;
 }

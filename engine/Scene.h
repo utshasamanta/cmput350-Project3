@@ -11,6 +11,9 @@ namespace ECSEngine {
 template <typename... Components>
 class EngineView;
 
+template <typename... Components>
+class ECSEngine;
+
 enum tSceneReturn {
     kSceneContinue,
     kSceneDone
@@ -24,7 +27,7 @@ public:
     virtual EntityManager<Components...>& GetEntityManager() = 0;
     virtual SystemManager<Components...>& GetSystemManager() = 0;
     virtual WindowManager& GetWindowManager() = 0;
-    virtual tSceneReturn Run(EngineView<Components..>* engine) = 0;
+    virtual tSceneReturn Run(EngineView<Components...>* engine) = 0;
 };
 
 
@@ -44,7 +47,7 @@ public:
     }
 
     tSceneReturn Run(EngineView<Components...>* engine) override {
-        const tSceneReturn result = mSystemManager.Run(engine, this);
+        const tSystemReturn result = mSystemManager.Run(engine, this);
 
         if (result == kExit) {
             return kSceneDone;
@@ -54,8 +57,8 @@ public:
     }
 
 private:
-    template <typename... Components>
-    friend class EngineView;
+    template <typename...>
+    friend class ECSEngine;
 
     explicit ECSScene(const std::shared_ptr<sf::RenderWindow>& window)
         : mWindowManager(window) {}

@@ -1,5 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 // #include "ECSEngine.h"
 
@@ -9,6 +14,9 @@ enum tSystemReturn { kContinue, kExit };
 
 template <typename... Components>
 class EngineView;
+
+template <typename... Components>
+class SceneView;
 
 template <typename... Components>
 class System {

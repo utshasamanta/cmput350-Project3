@@ -1,7 +1,11 @@
 #pragma once
 
+#include <memory>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
+#include "Scene.h"
 #include "CameraComponent.h"
 #include "CollisionComponent.h"
 #include "EntityManager.h"
@@ -24,12 +28,12 @@ namespace ECSEngine {
 template <typename... Components>
 class EngineView {
 public:
-    virtual ~EngineView() = deault;
+    virtual ~EngineView() = default;
     virtual std::shared_ptr<SceneView<Components...>> GetScene() = 0;
-    virtual std::shared_ptr<sf::RenderWindow> MakeScene() = 0;
+    virtual std::shared_ptr<SceneView<Components...>> MakeScene() = 0;
     virtual void AddScene(std::shared_ptr<SceneView<Components...>> scene) = 0;
     virtual void RemoveCurrentScene() = 0;
-    virtual void close() = 0;
+    virtual void Close() = 0;
 };
 
 template <typename... Components>
@@ -48,31 +52,23 @@ public:
     }
 
     std::shared_ptr<SceneView<Components...>> MakeScene() override {
-        return std::shared_ptr<SceneView<Components...>>(new ECSScene<Components...>(mWindowManager.GetWindow()));
+        return std::shared_ptr<ECSScene<Components...>>(new ECSScene<Components...>(mWindowManager.GetWindow()));
     }
 
     void AddScene(std::shared_ptr<SceneView<Components...>> scene) override {
         if (!scene) {
             throw std::invalid_argument("Cannot add null scene");
         }
-        mScenes.push_back(std::move(scene));
+        mNewScenes.push_back(std::move(scene));
     }
 
     void RemoveCurrentScene() override {
         mPopRequested = true;
     }
 
-    SoundManager& GetSoundManager() override { return mSoundManager; }
-
-    ShaderManager& GetShaderManager() override { return mShaderManager; }
-
-    SpriteManager& GetSpriteManager() override { return mSpriteManager; }
-
-    EntityManager<Components...>& GetEntityManager() override { return mEntityManager; }
-
-    WindowManager& GetWindowManager() override { return mWindowManager; }
-
-    SystemManager<Components...>& GetSystemManager() { return mSystemManager; }
+    void Close() override {
+        mWindowManager.GetWindow()->close();
+    }
 
 private:
     bool ProcessEvents();
@@ -93,7 +89,7 @@ private:
     }
 
     std::vector<std::shared_ptr<SceneView<Components...>>> mScenes;
-    std::shared_ptr<SceneView<Components...>> mNewScenes;
+    std::vector<std::shared_ptr<SceneView<Components...>>> mNewScenes;
     SpriteManager mSpriteManager;
     SoundManager mSoundManager;
     ShaderManager mShaderManager;
@@ -118,6 +114,8 @@ template <typename... Components>
 void ECSEngine<Components...>::Run() {
     auto window = mWindowManager.GetWindow();
 
+    ApplySceneChanges();
+
     while (window->isOpen()) {
         if (!ProcessEvents()) {
             break;
@@ -133,6 +131,14 @@ void ECSEngine<Components...>::Run() {
             DebugDraw();
         }
 
+        const auto currentScene = mScenes.back();
+
+        const tSceneReturn result = currentScene->Run(this);
+        if (result == kSceneDone) {
+            mPopRequested = true;
+        }
+
+        ApplySceneChanges();
         window->display();
     }
 }
