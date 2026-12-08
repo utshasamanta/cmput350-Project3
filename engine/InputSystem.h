@@ -12,8 +12,6 @@ const float kDashVelocity = 50;
 const float kJumpVelocity = 20;
 const float kGroundRunAcceleration = 2;
 const float kAirRunAcceleration = 1;
-const float kDashInterval = 60;
-const float kDashDuration = 6;
 const float kWallJumpVelocity = 12;
 const float kWallSlideVelocity = 1.5f;
 const int kLongJumpSoundFrame = 8;
@@ -80,7 +78,7 @@ public:
             // Preserve dash speed for several frames instead of
             // immediately clamping it back to normal running speed.
             const bool currentlyDashing =
-                input.lastDash > kDashInterval - kDashDuration;
+                input.lastDash > kDashIntervalFrames - kDashDurationFrames;
 
             if (currentlyDashing) {
                 continue;
@@ -194,7 +192,7 @@ public:
                 movement.velocity.x = direction * kDashVelocity;
                 movement.velocity.y = 0.0f;
 
-                input.lastDash = kDashInterval;
+                input.lastDash = kDashIntervalFrames;
                 engine->GetSoundManager().GetSound("dash").play();
             }
         }

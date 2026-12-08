@@ -31,7 +31,7 @@ Resources default to `assets/`. To use another asset directory:
 - **E:** interact with the power core or an active rift
 - **Enter:** start from the title screen
 - **Escape:** pause or resume
-- **C:** Project 2 dash
+- **C:** dash to escape enemies; the dash briefly prevents contact damage
 - **R:** return to the spawn point
 - **F1:** toggle collision-box debug drawing
 
@@ -42,6 +42,8 @@ looping projectile on its third frame, and have a 30-frame (0.5-second at the
 60 FPS game limit) cooldown. Projectiles travel horizontally, expire after a
 configurable lifetime, and produce a blue/purple/white impact burst on enemy
 collision.
+Enemies do not spawn until the power core is collected; combat zones activate
+as the powered player reaches them.
 
 Normal enemies start with two hit points; the final boss starts with ten.
 `GameBalance` in `platformer/GameComponents.h` contains the balance values.

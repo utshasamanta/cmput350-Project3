@@ -52,6 +52,17 @@ int CountProjectiles(EntityManager<TEST_COMPONENTS>& entities) {
     return count;
 }
 
+int CountEnemies(EntityManager<TEST_COMPONENTS>& entities) {
+    int count = 0;
+    for (const Entity& entity : entities) {
+        const auto id = entity.GetID();
+        if (entities.IsValid(id) && entities.HasComponent<Game::EnemyComponent>(id)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 void TestSceneTransitionsAndSingleAttack() {
     TestEngine engine;
     auto& entities = engine.entities;
@@ -64,7 +75,7 @@ void TestSceneTransitionsAndSingleAttack() {
 
     const auto session = entities.CreateEntity("session");
     entities.AddComponent(session, SceneComponent{});
-    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0, false});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
 
     Game::GameAssets assets;
     assets.attackFrames.fill(1);
@@ -133,7 +144,7 @@ void TestConfigurableEnemyHitCounts() {
     entities.AddComponent(player, AnimationComponent{});
     const auto session = entities.CreateEntity("session");
     entities.AddComponent(session, SceneComponent{SceneMode::Playing});
-    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0, false});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
 
     Game::GameAssets assets;
     assets.projectileFrames.fill(1);
@@ -182,6 +193,87 @@ void TestConfigurableEnemyHitCounts() {
         logic.Run(&engine);
     }
     Check(!entities.IsValid(normal), "Two hits should defeat a normal enemy");
+}
+
+void TestDashAvoidsContactDamage() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{0.0f, 0.0f}, 32.0f, 32.0f};
+    entities.AddComponent(player, playerCollision);
+
+    const auto enemy = entities.CreateEntity("enemy");
+    entities.AddComponent(enemy, LocationComponent{{0.0f, 0.0f}});
+    entities.AddComponent(enemy, MovementComponent{{0.0f, 0.0f}});
+    CollisionComponent enemyCollision{};
+    enemyCollision.collisionBox = {{0.0f, 0.0f}, 32.0f, 32.0f};
+    entities.AddComponent(enemy, enemyCollision);
+    entities.AddComponent(enemy, Game::EnemyComponent{});
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
+
+    Game::GameAssets assets;
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
+    auto& input = entities.GetComponent<InputComponent>(player);
+    input.lastDash = kDashIntervalFrames - kDashDurationFrames + 1;
+    logic.Run(&engine);
+    Check(entities.GetComponent<Game::PlayerComponent>(player).health == 5,
+          "An active dash should prevent enemy contact damage");
+
+    input.lastDash = kDashIntervalFrames - kDashDurationFrames;
+    logic.Run(&engine);
+    Check(entities.GetComponent<Game::PlayerComponent>(player).health == 4,
+          "Enemy contact should damage the player after the dash ends");
+}
+
+void TestEnemiesWaitForPowerPickup() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{100.0f, 0.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{0.0f, 0.0f}, 32.0f, 32.0f};
+    entities.AddComponent(player, playerCollision);
+
+    const auto leftGate = entities.CreateEntity("left-gate");
+    const auto rightGate = entities.CreateEntity("right-gate");
+    for (const auto gate : {leftGate, rightGate}) {
+        entities.AddComponent(gate, LocationComponent{{0.0f, 0.0f}});
+        entities.AddComponent(
+            gate, SpriteComponent{1, {{0.0f, 0.0f}, 32.0f, 64.0f}, true});
+        entities.AddComponent(gate, Game::GateComponent{});
+    }
+    const auto zone = entities.CreateEntity("zone");
+    entities.AddComponent(zone, Game::CombatZoneComponent{
+                                    50.0f, 150.0f, leftGate, rightGate, 0, 0, false, false, false});
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 1200});
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
+    logic.Run(&engine);
+    Check(CountEnemies(entities) == 0,
+          "Neither the initial wave nor combat zones should spawn enemies before pickup");
+    Check(!entities.GetComponent<Game::CombatZoneComponent>(zone).activated,
+          "A zone should wait for the power pickup before activating");
+
+    entities.GetComponent<Game::PlayerComponent>(player).hasPowers = true;
+    logic.Run(&engine);
+    Check(CountEnemies(entities) == 2,
+          "A combat zone should spawn enemies after the player unlocks powers");
 }
 
 void TestLoopingAndOneShotAnimations() {
@@ -239,6 +331,8 @@ void TestShaderFilesLoad() {
 int main() {
     TestSceneTransitionsAndSingleAttack();
     TestConfigurableEnemyHitCounts();
+    TestDashAvoidsContactDamage();
+    TestEnemiesWaitForPowerPickup();
     TestLoopingAndOneShotAnimations();
     TestShaderFilesLoad();
     return 0;

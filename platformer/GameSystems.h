@@ -302,7 +302,6 @@ public:
         }
 
         UpdatePlayer(entities, session);
-        UpdateInitialWave(entities, session);
         UpdateZones(entities, session);
         UpdateEnemyMovement(entities, session.player);
         UpdateProjectiles(entities, session);
@@ -396,24 +395,12 @@ private:
         }
     }
 
-    void UpdateInitialWave(ECSEngine::EntityManager<Components...>& entities,
-                           GameSessionComponent& session) {
-        if (session.initialWaveSpawned || session.playFrames < 1200 ||
-            !entities.template HasComponent<PlayerComponent>(session.player) ||
-            entities.template GetComponent<PlayerComponent>(session.player).hasPowers) {
-            return;
-        }
-        const auto playerPosition =
-            entities.template GetComponent<ECSEngine::LocationComponent>(session.player).loc;
-        CreateEnemy(entities, mAssets, mBalance,
-                    {playerPosition.x + 300.0f, playerPosition.y}, -1, kNoZone, false);
-        session.initialWaveSpawned = true;
-    }
-
     void UpdateZones(ECSEngine::EntityManager<Components...>& entities,
                      GameSessionComponent& session) {
         const auto playerPosition =
             entities.template GetComponent<ECSEngine::LocationComponent>(session.player).loc;
+        const auto& player =
+            entities.template GetComponent<PlayerComponent>(session.player);
         std::vector<ECSEngine::EntityID> zoneIDs;
         for (const ECSEngine::Entity& entity : entities) {
             const auto id = entity.GetID();
@@ -424,7 +411,7 @@ private:
 
         for (const auto zoneID : zoneIDs) {
             auto& zone = entities.template GetComponent<CombatZoneComponent>(zoneID);
-            if (!zone.activated && playerPosition.x >= zone.startX &&
+            if (!zone.activated && player.hasPowers && playerPosition.x >= zone.startX &&
                 playerPosition.x <= zone.endX) {
                 zone.activated = true;
                 SetGate(entities, zone.leftGate, true);
@@ -568,12 +555,19 @@ private:
     void DamagePlayerOnContact(ECSEngine::EntityManager<Components...>& entities,
                                ECSEngine::EntityID playerID) {
         if (!entities.template HasComponent<ECSEngine::CollisionComponent>(playerID) ||
-            !entities.template HasComponent<PlayerComponent>(playerID)) {
+            !entities.template HasComponent<PlayerComponent>(playerID) ||
+            !entities.template HasComponent<ECSEngine::InputComponent>(playerID)) {
             return;
         }
         auto& player = entities.template GetComponent<PlayerComponent>(playerID);
+        const auto& input =
+            entities.template GetComponent<ECSEngine::InputComponent>(playerID);
         if (player.invulnerabilityFrames > 0) {
             --player.invulnerabilityFrames;
+            return;
+        }
+        if (input.lastDash >
+            ECSEngine::kDashIntervalFrames - ECSEngine::kDashDurationFrames) {
             return;
         }
         const auto playerBox = GetWorldBox(entities, playerID);
@@ -722,7 +716,7 @@ public:
         } else if (scene.mode == ECSEngine::SceneMode::Playing) {
             DrawText(*window, "WASD ARROWS MOVE  SPACE JUMP", 16.0f, 14.0f, 1,
                      sf::Color(220, 230, 255));
-            DrawText(*window, "F POWER  E INTERACT  ESC PAUSE", 16.0f, 32.0f, 1,
+            DrawText(*window, "F POWER  C DASH  E USE  ESC PAUSE", 16.0f, 32.0f, 1,
                      sf::Color(170, 190, 225));
             if (entities.IsValid(session.player) &&
                 entities.template HasComponent<PlayerComponent>(session.player)) {

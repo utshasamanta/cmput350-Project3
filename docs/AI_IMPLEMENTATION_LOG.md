@@ -27,6 +27,20 @@ The implementation prompt used for the code changes was:
 > array batches by layer and shader. Keep the implementation student-readable,
 > explain the behavior, and add focused tests.
 
+Follow-up user prompt:
+
+> wait so I keep dying as there is no way for me to escape the enemy
+
+This follow-up made the inherited dash explicit in the HUD and made active dash
+frames safe from enemy contact damage.
+
+Additional follow-up user prompt:
+
+> OK ENEMIES COME TOO SOON, MAYBE DONT HAVE ENEMIES UNTIL WE GET THE BOX OF EGGOS
+
+The game's original-themed power core is retained; both the initial wave and
+combat-zone enemy spawning now wait until the player unlocks powers.
+
 ## Generated and changed code
 
 All generated/modified code is kept in the source files listed below; those
@@ -68,21 +82,26 @@ Source: [utshasamanta/cmput350-Project2 at commit
   parallax, tint, flip, shader, and animation selection; vertex-array batching
   by atlas texture, shader, and stable layer order.
 - `engine/InputSystem.h`: adds A/D and Space aliases without removing Project 2
-  controls.
+  controls, and uses the shared dash interval/duration constants.
+- `engine/InputComponent.h`: defines the dash timing constants shared by
+  movement and game combat.
 - `engine/MovementSystem.h`, `engine/GravitySystem.h`,
   `engine/CollisionSystem.h`, `engine/CollisionLateSystem.h`, and
   `engine/SpawnSystem.h`: skip simulation in menu/pause/win scenes.
 - `platformer/GameComponents.h`: player, enemy, projectile, pickup, gate, combat
-  zone, portal, particle, session, assets, and balancing data.
+  zone, portal, particle, session, assets, and balancing data. The session no
+  longer tracks the removed initial wave.
 - `platformer/GameSystems.h`: scene input, attack timing, projectile hit tests,
-  enemy movement/damage, three gate-controlled zones, pickups, portal
-  activation, particles, animation selection, and a bitmap-font overlay.
+  enemy movement/damage, power-gated enemy spawning, three gate-controlled
+  zones, pickups, portal activation, particles, animation selection, dash-safe
+  contact damage, and a bitmap-font overlay that shows the dash control.
 - `platformer/main.cpp`: loads the Project 2 maps/resources, registers game
   frames and shaders, creates the original game entities, and registers systems.
 - `assets/shaders/psychic_glow.frag` and `assets/shaders/portal_distortion.frag`:
   animated psychic glow and a separate pulsing rift effect.
 - `platformer/GameTest.cpp`: tests scene transitions, locked attacks,
-  single-shot behavior, enemy hit counts, and looping/non-looping animations.
+  single-shot behavior, enemy hit counts, dash-safe contact damage,
+  power-gated enemy spawning, and looping/non-looping animations.
 - `engine/CMakeLists.txt` and `platformer/CMakeLists.txt`: include the new
   components, systems, shader manager, and focused game test target.
 - `.gitignore`: retain the map files needed to load the restored Project 2
@@ -103,6 +122,12 @@ Source: [utshasamanta/cmput350-Project2 at commit
   move horizontally through the existing movement system, and expire by frame
   count. Collision applies one hit, removes the projectile, and creates six
   short-lived particles. Enemy hit counts come from `GameBalance`.
+- Pressing C dashes using the existing Project 2 movement system. During the
+  six dash frames, enemy contact does not damage the player, and the gameplay
+  overlay displays the dash control.
+- The game waits for the power core before spawning enemies. Combat-zone
+  triggers are gated by the power unlock, allowing the player to collect the
+  core before combat begins.
 - Entering each zone closes its two gates and creates its enemies. Clearing the
   zone opens the gates. The boss zone activates the rift, and E within range
   transitions to the win scene.
@@ -116,4 +141,5 @@ Source: [utshasamanta/cmput350-Project2 at commit
 - `cmake --build build -j 4`: passed.
 - `./build/engine/ECSTest`: passed.
 - `./build/platformer/GameTest`: passed, including atlas-frame bounds/shared
-  texture checks and loading both fragment shaders in an SFML graphics context.
+  texture checks, dash contact-damage behavior, power-gated enemy spawning, and
+  loading both fragment shaders in an SFML graphics context.

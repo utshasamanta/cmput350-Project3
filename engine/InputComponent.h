@@ -10,6 +10,9 @@
 
 namespace ECSEngine {
 
+inline constexpr int kDashIntervalFrames = 60;
+inline constexpr int kDashDurationFrames = 6;
+
 struct InputComponent {
     InputComponent(EntityID whichEntity)
         : entity(whichEntity), lastDash(0), jumpFrames(0), wallJumpFrames(0), wallSide(0) {}

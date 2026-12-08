@@ -85,7 +85,6 @@ struct GameSessionComponent {
     ECSEngine::EntityID powerSnack{0};
     ECSEngine::EntityID portal{0};
     int playFrames{0};
-    bool initialWaveSpawned{false};
 };
 
 struct GameAssets {

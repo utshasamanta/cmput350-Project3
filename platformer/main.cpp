@@ -354,7 +354,7 @@ int main(int argc, char* argv[]) {
 
     const auto session = entityManager.CreateEntity("game-session");
     entityManager.AddComponent(session, ECSEngine::SceneComponent{});
-    entityManager.AddComponent(session, Game::GameSessionComponent{player, snack, portal, 0, false});
+    entityManager.AddComponent(session, Game::GameSessionComponent{player, snack, portal, 0});
 
     // The sheet stores 9 through 0 down column 13.
     ECSEngine::ScoreComponent score{};
