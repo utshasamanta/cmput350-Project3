@@ -53,10 +53,11 @@ struct TileDefinition {
     ECSEngine::Rect collisionBounds;
 };
 
-void LoadMap(ECSEngine::EntityManager<COMPONENTS>& entities,
-             ECSEngine::SpriteManager& sprites,
-             const std::string& path, const std::string& file,
-             ECSEngine::SpriteID platformSprite) {
+// AI-assisted: return the map's lower edge for fall respawns.
+float LoadMap(ECSEngine::EntityManager<COMPONENTS>& entities,
+              ECSEngine::SpriteManager& sprites,
+              const std::string& path, const std::string& file,
+              ECSEngine::SpriteID platformSprite) {
     std::ifstream input(path + file);
 
     if (!input) {
@@ -203,8 +204,6 @@ void LoadMap(ECSEngine::EntityManager<COMPONENTS>& entities,
                 tileSprite.layer = row < 2 ? -24 : (row == 2 ? -23 : -22);
                 tileSprite.parallaxFactor = row < 2 ? 0.12f : (row == 2 ? 0.3f : 0.48f);
                 tileSprite.tint = sf::Color(130, 92, 130);
-            } else {
-                tileSprite.tint = sf::Color(125, 68, 82);
             }
             entities.AddComponent(entity, tileSprite);
 
@@ -226,6 +225,7 @@ void LoadMap(ECSEngine::EntityManager<COMPONENTS>& entities,
 
         }
     }
+    return originY + static_cast<float>(mapHeight) * tileHeight;
 }
 
 template <std::size_t FrameCount>
@@ -455,15 +455,18 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     auto assets = RegisterGameAssets(sprites, shaders);
     // Load the custom environment map; the sky map used the professor's art.
-    LoadMap(entityManager, sprites, gResourcePath, "world.map", assets.platformSprite);
+    const float mapBottom =
+        LoadMap(entityManager, sprites, gResourcePath, "world.map", assets.platformSprite);
     sprites.Finalize();
 
     CreateParallaxLayers(entityManager, assets);
     CreateEnvironmentArt(entityManager, assets);
     CreateSpores(entityManager, assets);
 
+    // AI-assisted: use the same starting coordinates for spawning and falling.
+    const ECSEngine::Point2D playerStart{700.0f, 520.0f};
     auto player = entityManager.CreateEntity("player");
-    entityManager.AddComponent(player, ECSEngine::LocationComponent{{700.0f, 520.0f}});
+    entityManager.AddComponent(player, ECSEngine::LocationComponent{playerStart});
     entityManager.AddComponent(player, ECSEngine::MovementComponent{{0.0f, 0.0f}});
     ECSEngine::SpriteComponent playerSprite{
         assets.idleFrames[0], {{0.0f, 0.0f}, 128.0f, 128.0f}, true};
@@ -477,8 +480,8 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
     playerCollision.previousCollisionBox = {
         {
-            700.0f + playerCollision.collisionBox.topLeft.x,
-            520.0f + playerCollision.collisionBox.topLeft.y
+            playerStart.x + playerCollision.collisionBox.topLeft.x,
+            playerStart.y + playerCollision.collisionBox.topLeft.y
         },
         playerCollision.collisionBox.width,
         playerCollision.collisionBox.height
@@ -486,7 +489,7 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
 
     entityManager.AddComponent(player, playerCollision);
     entityManager.AddComponent(player, ECSEngine::InputComponent{player});
-    entityManager.AddComponent(player, ECSEngine::RespawnComponent{{700.0f, 520.0f}});
+    entityManager.AddComponent(player, ECSEngine::RespawnComponent{playerStart});
     entityManager.AddComponent(player, ECSEngine::CameraFollower{player});
     entityManager.AddComponent(player, Game::PlayerComponent{});
     entityManager.AddComponent(player, ECSEngine::AnimationComponent{});
@@ -527,18 +530,22 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     const auto session = entityManager.CreateEntity("game-session");
     entityManager.AddComponent(
         session, ECSEngine::SceneComponent{ECSEngine::SceneMode::Playing});
+    const ECSEngine::Point2D cameraStart{764.0f, 640.0f};
+    const auto camera = entityManager.CreateEntity("camera");
+    entityManager.AddComponent(camera, ECSEngine::CameraComponent{
+        cameraStart, 1.0f,
+        {{102.4f, 0.0f}, 819.2f, 768.0f},
+        {{307.2f, 0.0f}, 409.6f, 768.0f}, 0.08f});
+    entityManager.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
+
     Game::GameSessionComponent sessionData{};
     sessionData.player = player;
     sessionData.powerSnack = snack;
     sessionData.portal = portal;
+    sessionData.fallRespawnY = mapBottom;
+    sessionData.camera = camera;
+    sessionData.cameraStart = cameraStart;
     entityManager.AddComponent(session, sessionData);
-
-    const auto camera = entityManager.CreateEntity("camera");
-    entityManager.AddComponent(camera, ECSEngine::CameraComponent{
-        {764.0f, 640.0f}, 1.0f,
-        {{102.4f, 0.0f}, 819.2f, 768.0f},
-        {{307.2f, 0.0f}, 409.6f, 768.0f}, 0.08f});
-    entityManager.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
 
     // Add all systems
     const auto showPause = [](ECSEngine::EngineView<COMPONENTS>* engineView) {

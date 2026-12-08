@@ -12,6 +12,7 @@
 #include "InputComponent.h"
 #include "LocationComponent.h"
 #include "MathUtil.h"
+#include "Respawn.h"
 #include "ScoreComponent.h"
 #include "SpawnComponent.h"
 #include "SpriteComponent.h"
@@ -191,43 +192,9 @@ bool ECSEngine<Components...>::ProcessEvents() {
             setKeyState(keyPressed->scancode, true);
 
             if (!wasDown && keyPressed->scancode == sf::Keyboard::Scancode::R) {
+                // AI-assisted: use the same physics reset as a fall respawn.
                 for (const Entity& entity : entities) {
-                    const EntityID eid = entity.GetID();
-
-                    if (!entities.IsValid(eid) ||
-                        !entities.template HasComponent<RespawnComponent>(eid) ||
-                        !entities.template HasComponent<LocationComponent>(eid)) {
-                        continue;
-                    }
-
-                    const auto& respawn =
-                        entities.template GetComponent<RespawnComponent>(eid);
-                    auto& location =
-                        entities.template GetComponent<LocationComponent>(eid);
-                    location.loc = respawn.loc;
-
-                    if (entities.template HasComponent<MovementComponent>(eid)) {
-                        auto& movement =
-                            entities.template GetComponent<MovementComponent>(eid);
-                        movement.velocity = {0.0f, 0.0f};
-                    }
-
-                    if (entities.template HasComponent<CollisionComponent>(eid)) {
-                        auto& collision =
-                            entities.template GetComponent<CollisionComponent>(eid);
-                        collision.onGround = false;
-                        collision.onCeiling = false;
-                        collision.onLeftWall = false;
-                        collision.onRightWall = false;
-                        collision.previousCollisionBox = {
-                            {
-                                location.loc.x + collision.collisionBox.topLeft.x,
-                                location.loc.y + collision.collisionBox.topLeft.y
-                            },
-                            collision.collisionBox.width,
-                            collision.collisionBox.height
-                        };
-                    }
+                    RespawnEntity(entities, entity.GetID());
                 }
             }
         } else if (const auto* keyReleased = event->template getIf<sf::Event::KeyReleased>()) {

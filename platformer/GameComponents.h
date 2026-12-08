@@ -105,6 +105,10 @@ struct GameSessionComponent {
     int playFrames{0};
     bool communicationEstablished{false};
     bool compassCollected{false};
+    // AI-assisted: remember the map's lower edge and the starting camera view.
+    float fallRespawnY{std::numeric_limits<float>::infinity()};
+    ECSEngine::EntityID camera{std::numeric_limits<ECSEngine::EntityID>::max()};
+    ECSEngine::Point2D cameraStart{};
 };
 
 struct GameAssets {
