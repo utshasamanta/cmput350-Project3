@@ -113,7 +113,18 @@ void TestSceneTransitionsAndSingleAttack() {
     SetKey(input, Key::Escape, true);
     sceneSystem.Run(&engine, &engine);
     Check(pauseRequests == 1, "Escape should request the pause scene");
-    SetKey(input, Key::Escape, false);
+
+    SetKey(input, Key::A, true);
+    SetKey(input, Key::P, true);
+    SetKey(input, Key::P, true);
+    sceneSystem.Run(&engine, &engine);
+    Check(pauseRequests == 1, "A held P should not request another pause scene");
+    SetKey(input, Key::P, false);
+    SetKey(input, Key::P, true);
+    sceneSystem.Run(&engine, &engine);
+    Check(pauseRequests == 2, "A fresh P press should request the pause scene");
+    Check(input.keydown.none() && input.lastKeydown.none(),
+          "Gameplay keys should not stay latched while the pause scene has focus");
 
     SetKey(input, Key::A, true);
     logic.Run(&engine, &engine);
@@ -946,6 +957,41 @@ void TestShaderFilesLoad() {
     Check(hasVisiblePixels, "The portal shader should sample visible pixels from the atlas");
 }
 
+// AI-assisted: resizing should change the viewport, not the game coordinates.
+void TestWindowResizeKeepsGameFraming() {
+    WindowManager windowManager(1024, 768, "Resize test");
+    const auto window = windowManager.GetWindow();
+    window->setVisible(false);
+
+    WindowManager sceneWindow(window);
+    sceneWindow.SetWorldCenter({764.0f, 640.0f});
+    sceneWindow.SetWorldScale(2.0f);
+
+    struct ResizeCase {
+        sf::Vector2u windowSize;
+        sf::IntRect viewport;
+    };
+    const std::array<ResizeCase, 3> cases{{
+        {{960, 480}, {{160, 0}, {640, 480}}},
+        {{480, 720}, {{0, 180}, {480, 360}}},
+        {{1024, 768}, {{0, 0}, {1024, 768}}},
+    }};
+    for (const auto& resize : cases) {
+        window->setSize(resize.windowSize);
+        windowManager.UpdateViewport();
+
+        Check(window->getViewport(window->getView()) == resize.viewport,
+              "Resizing should keep the game view centered and proportional");
+        const auto bounds = sceneWindow.GetWindowBounds();
+        Check(bounds.width == 1024.0f && bounds.height == 768.0f,
+              "HUD and scene coordinates should keep the original dimensions");
+        const auto screen = sceneWindow.WorldToWindow(Point2D{964.0f, 700.0f});
+        const auto world = sceneWindow.WindowToWorld(screen);
+        Check(screen.x == 612.0f && screen.y == 414.0f && world.x == 964.0f && world.y == 700.0f,
+              "Resizing should keep the camera's world-to-screen mapping fixed");
+    }
+}
+
 int main() {
     TestSceneTransitionsAndSingleAttack();
     TestConfigurableEnemyHitCounts();
@@ -962,5 +1008,6 @@ int main() {
     TestLoopingAndOneShotAnimations();
     TestCustomAssetAtlasFits();
     TestShaderFilesLoad();
+    TestWindowResizeKeepsGameFraming();
     return 0;
 }

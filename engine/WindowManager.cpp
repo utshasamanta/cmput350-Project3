@@ -16,11 +16,8 @@ WindowManager::WindowManager(std::shared_ptr<sf::RenderWindow> window)
             throw std::invalid_argument("Window pointer cannot be null");
         }
 
-        const sf::Vector2u size = mWindow->getSize();
-        mWorldCenter = {
-            static_cast<float>(size.x) / 2.0f,
-            static_cast<float>(size.y)/ 2.0f
-        };
+        const auto bounds = GetWindowBounds();
+        mWorldCenter = {bounds.width / 2.0f, bounds.height / 2.0f};
 }
 
 WindowManager::WindowManager(unsigned int width, unsigned int height, const std::string& title)
@@ -28,17 +25,40 @@ WindowManager::WindowManager(unsigned int width, unsigned int height, const std:
       mWorldCenter(static_cast<float>(width) / 2.0f, static_cast<float>(height) / 2.0f),
       mWorldUnitsPerPixel(1.0f) {
         mWindow->setFramerateLimit(60);
+        // AI-assisted: keep drawing in the original game coordinates as the window resizes.
+        mWindow->setView(sf::View(sf::FloatRect{
+            {0.0f, 0.0f}, {static_cast<float>(width), static_cast<float>(height)}}));
+        UpdateViewport();
       }
 
 std::shared_ptr<sf::RenderWindow> WindowManager::GetWindow() const { return mWindow; }
 
 Rect WindowManager::GetWindowBounds() const {
-    const sf::Vector2u size = mWindow->getSize();
-    return {
-        Point2D(0, 0),
-        static_cast<float>(size.x),
-        static_cast<float>(size.y)
-    };
+    const auto size = mWindow->getView().getSize();
+    return {{0.0f, 0.0f}, size.x, size.y};
+}
+
+// AI-assisted: fit the game view inside the window without stretching it.
+void WindowManager::UpdateViewport() {
+    const auto windowSize = mWindow->getSize();
+    if (windowSize.x == 0 || windowSize.y == 0) {
+        return;
+    }
+
+    auto view = mWindow->getView();
+    const auto viewSize = view.getSize();
+    const float windowAspect = static_cast<float>(windowSize.x) / windowSize.y;
+    const float viewAspect = viewSize.x / viewSize.y;
+    sf::FloatRect viewport{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    if (windowAspect > viewAspect) {
+        viewport.size.x = viewAspect / windowAspect;
+        viewport.position.x = (1.0f - viewport.size.x) / 2.0f;
+    } else {
+        viewport.size.y = windowAspect / viewAspect;
+        viewport.position.y = (1.0f - viewport.size.y) / 2.0f;
+    }
+    view.setViewport(viewport);
+    mWindow->setView(view);
 }
 
 void WindowManager::DebugDrawRect(const Rect& r, int red, int green, int blue, int alpha) {
@@ -70,11 +90,11 @@ Rect WindowManager::WindowToWorld(const Rect& rect) const {
 }
 
 Point2D WindowManager::WindowToWorld(const Point2D& pt) const {
-    const sf::Vector2u size = mWindow->getSize();
+    const auto bounds = GetWindowBounds();
 
     return {
-        (pt.x - static_cast<float>(size.x) / 2.0f) * mWorldUnitsPerPixel + mWorldCenter.x,
-        (pt.y - static_cast<float>(size.y) / 2.0f) * mWorldUnitsPerPixel + mWorldCenter.y
+        (pt.x - bounds.width / 2.0f) * mWorldUnitsPerPixel + mWorldCenter.x,
+        (pt.y - bounds.height / 2.0f) * mWorldUnitsPerPixel + mWorldCenter.y
     };
 }
 
@@ -87,19 +107,19 @@ Rect WindowManager::WorldToWindow(const Rect& rect) const {
 }
 
 Point2D WindowManager::WorldToWindow(const Point2D& pt) const {
-    const sf::Vector2u size = mWindow->getSize();
+    const auto bounds = GetWindowBounds();
 
     return {
-        (pt.x - mWorldCenter.x) / mWorldUnitsPerPixel + static_cast<float>(size.x) / 2.0f,
-        (pt.y - mWorldCenter.y) / mWorldUnitsPerPixel + static_cast<float>(size.y) / 2.0f
+        (pt.x - mWorldCenter.x) / mWorldUnitsPerPixel + bounds.width / 2.0f,
+        (pt.y - mWorldCenter.y) / mWorldUnitsPerPixel + bounds.height / 2.0f
     };
 }
 
 void WindowManager::SetCamera(const Point2D& worldPt, const Point2D& screenPt) {
-    const sf::Vector2u size = mWindow->getSize();
+    const auto bounds = GetWindowBounds();
     mWorldCenter = {
-        worldPt.x - (screenPt.x - static_cast<float>(size.x) / 2.0f) * mWorldUnitsPerPixel,
-        worldPt.y - (screenPt.y - static_cast<float>(size.y) / 2.0f) * mWorldUnitsPerPixel
+        worldPt.x - (screenPt.x - bounds.width / 2.0f) * mWorldUnitsPerPixel,
+        worldPt.y - (screenPt.y - bounds.height / 2.0f) * mWorldUnitsPerPixel
     };
 }
 

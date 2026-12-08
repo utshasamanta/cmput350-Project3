@@ -34,6 +34,10 @@ inline bool Pressed(const ECSEngine::InputComponent& input, unsigned int key) {
     return input.keydown[key] && !input.lastKeydown[key];
 }
 
+inline bool PausePressed(const ECSEngine::InputComponent& input) {
+    return Pressed(input, ECSEngine::Key::P) || Pressed(input, ECSEngine::Key::Escape);
+}
+
 template <typename... Components>
 ECSEngine::Rect GetWorldBox(ECSEngine::EntityManager<Components...>& entities,
                             ECSEngine::EntityID id) {
@@ -907,33 +911,35 @@ public:
         if (sceneID == ECSEngine::EntityManager<Components...>::kNullComponent) {
             return ECSEngine::kContinue;
         }
-        auto window = sceneView->GetWindowManager().GetWindow();
-        const auto size = window->getSize();
+        // AI-assisted: lay out the HUD in the same fixed view as the game world.
+        auto& windowManager = sceneView->GetWindowManager();
+        auto window = windowManager.GetWindow();
+        const auto bounds = windowManager.GetWindowBounds();
         const auto& scene = entities.template GetComponent<ECSEngine::SceneComponent>(sceneID);
         const auto& session =
             entities.template GetComponent<GameSessionComponent>(sceneID);
 
         if (scene.mode == ECSEngine::SceneMode::Won) {
-            sf::RectangleShape shade({static_cast<float>(size.x), static_cast<float>(size.y)});
+            sf::RectangleShape shade({bounds.width, bounds.height});
             shade.setFillColor(sf::Color(5, 7, 24, 185));
             window->draw(shade);
-            DrawCentered(*window, "RIFT STABLE", size.x, size.y / 2.0f - 42.0f, 4,
+            DrawCentered(*window, "RIFT STABLE", bounds.width, bounds.height / 2.0f - 42.0f, 4,
                          sf::Color(185, 143, 255));
-            DrawCentered(*window, "YOU ESCAPED", size.x, size.y / 2.0f + 26.0f, 2,
+            DrawCentered(*window, "YOU ESCAPED", bounds.width, bounds.height / 2.0f + 26.0f, 2,
                          sf::Color::White);
-            DrawCentered(*window, "ENTER FOR MENU", size.x, size.y / 2.0f + 58.0f, 1,
+            DrawCentered(*window, "ENTER FOR MENU", bounds.width, bounds.height / 2.0f + 58.0f, 1,
                          sf::Color(130, 205, 255));
         } else if (scene.mode == ECSEngine::SceneMode::Playing) {
             DrawText(*window, "WASD ARROWS MOVE  SPACE JUMP  DOWN DROP", 16.0f, 14.0f, 1,
                      sf::Color(220, 230, 255));
-            DrawText(*window, "F POWER  C DASH  E PORTAL  ESC PAUSE", 16.0f, 32.0f, 1,
+            DrawText(*window, "F POWER  C DASH  E PORTAL  P OR ESC TO PAUSE", 16.0f, 32.0f, 1,
                      sf::Color(170, 190, 225));
             const int elapsedSeconds = session.playFrames / 60;
             std::ostringstream elapsedTime;
             elapsedTime << "TIME " << std::setfill('0') << std::setw(2)
                         << elapsedSeconds / 60 << ':' << std::setw(2)
                         << elapsedSeconds % 60;
-            DrawText(*window, elapsedTime.str(), static_cast<float>(size.x) - 88.0f,
+            DrawText(*window, elapsedTime.str(), bounds.width - 88.0f,
                      14.0f, 1.0f, sf::Color(220, 230, 255));
             if (entities.IsValid(session.player) &&
                 entities.template HasComponent<PlayerComponent>(session.player)) {
@@ -978,7 +984,7 @@ public:
                 }
                 std::ostringstream waveText;
                 waveText << "WAVE " << zone.currentWave << '/' << zone.totalWaves;
-                DrawText(*window, waveText.str(), static_cast<float>(size.x) - 88.0f,
+                DrawText(*window, waveText.str(), bounds.width - 88.0f,
                          32.0f, 1.0f, sf::Color(220, 130, 255));
                 break;
             }
@@ -1005,11 +1011,11 @@ public:
                 constexpr float barWidth = 240.0f;
                 const float fillWidth = barWidth *
                     static_cast<float>(enemy.health) / static_cast<float>(enemy.maxHealth);
-                DrawCentered(*window, "VECNA", size.x, 14.0f, 1,
+                DrawCentered(*window, "VECNA", bounds.width, 14.0f, 1,
                              sf::Color(220, 110, 190));
                 sf::RectangleShape background({barWidth, 12.0f});
                 background.setPosition({
-                    (static_cast<float>(size.x) - barWidth) / 2.0f, 28.0f});
+                    (bounds.width - barWidth) / 2.0f, 28.0f});
                 background.setFillColor(sf::Color(65, 20, 38));
                 window->draw(background);
                 sf::RectangleShape health({fillWidth, 12.0f});
@@ -1032,9 +1038,9 @@ public:
                        entities.template GetComponent<PlayerComponent>(session.player).hasPowers) {
                 storyText = "THE EGGOS RESTORE HER POWERS DEMOGORGONS CLOSE IN";
             }
-            const float panelY = static_cast<float>(size.y) - 58.0f;
+            const float panelY = bounds.height - 58.0f;
             sf::RectangleShape storyPanel(
-                {static_cast<float>(size.x) - 32.0f, 54.0f});
+                {bounds.width - 32.0f, 54.0f});
             storyPanel.setPosition({16.0f, panelY});
             storyPanel.setFillColor(sf::Color(5, 7, 24, 225));
             storyPanel.setOutlineThickness(1.0f);
@@ -1042,7 +1048,7 @@ public:
             window->draw(storyPanel);
             DrawText(*window, "STORY", 28.0f, panelY + 7.0f, 1.0f,
                      sf::Color(177, 108, 255));
-            DrawCentered(*window, storyText, size.x, panelY + 25.0f, 2.0f,
+            DrawCentered(*window, storyText, bounds.width, panelY + 25.0f, 2.0f,
                          sf::Color(235, 239, 255));
         }
         return ECSEngine::kContinue;
@@ -1103,10 +1109,9 @@ public:
     }
 
     static void DrawCentered(sf::RenderWindow& window, std::string_view text,
-                             unsigned int width, float y, float scale, sf::Color color) {
+                             float width, float y, float scale, sf::Color color) {
         const float textWidth = static_cast<float>(text.size()) * 6.0f * scale;
-        DrawText(window, text, (static_cast<float>(width) - textWidth) / 2.0f,
-                 y, scale, color);
+        DrawText(window, text, (width - textWidth) / 2.0f, y, scale, color);
     }
 };
 

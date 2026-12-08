@@ -39,11 +39,10 @@ public:
             Pressed(input, ECSEngine::Key::Enter)) {
             return ECSEngine::kExit;
         }
-        if (scene.mode == ECSEngine::SceneMode::Playing &&
-            Pressed(input, ECSEngine::Key::Escape)) {
+        if (scene.mode == ECSEngine::SceneMode::Playing && PausePressed(input)) {
             mShowPause(engine);
-            input.keydown.reset(ECSEngine::Key::Escape);
-            input.lastKeydown.reset(ECSEngine::Key::Escape);
+            input.keydown.reset();
+            input.lastKeydown.reset();
         }
         return ECSEngine::kContinue;
     }
@@ -78,20 +77,21 @@ public:
             }
         }
 
-        auto window = scene->GetWindowManager().GetWindow();
-        const auto size = window->getSize();
+        auto& windowManager = scene->GetWindowManager();
+        auto window = windowManager.GetWindow();
+        const auto bounds = windowManager.GetWindowBounds();
         OverlaySystem<Components...>::DrawCentered(
-            *window, "THE", size.x, size.y / 2.0f - 126.0f, 4,
+            *window, "THE", bounds.width, bounds.height / 2.0f - 126.0f, 4,
             sf::Color(220, 32, 42));
         OverlaySystem<Components...>::DrawCentered(
-            *window, "UPSIDE DOWN", size.x, size.y / 2.0f - 78.0f, 4,
+            *window, "UPSIDE DOWN", bounds.width, bounds.height / 2.0f - 78.0f, 4,
             sf::Color(220, 32, 42));
         OverlaySystem<Components...>::DrawCentered(
-            *window, "PRESS ENTER", size.x, size.y / 2.0f - 18.0f, 3,
+            *window, "PRESS ENTER", bounds.width, bounds.height / 2.0f - 18.0f, 3,
             sf::Color::White);
         OverlaySystem<Components...>::DrawCentered(
-            *window, "MOVE AND JUMP TO FIND THE POWER CORE", size.x,
-            size.y / 2.0f + 36.0f, 1, sf::Color(130, 205, 255));
+            *window, "MOVE AND JUMP TO FIND THE POWER CORE", bounds.width,
+            bounds.height / 2.0f + 36.0f, 1, sf::Color(130, 205, 255));
         return ECSEngine::kContinue;
     }
 
@@ -114,20 +114,20 @@ public:
             const auto id = entity.GetID();
             if (entities.IsValid(id) &&
                 entities.template HasComponent<ECSEngine::InputComponent>(id) &&
-                Pressed(entities.template GetComponent<ECSEngine::InputComponent>(id),
-                        ECSEngine::Key::Escape)) {
+                PausePressed(entities.template GetComponent<ECSEngine::InputComponent>(id))) {
                 engine->RemoveCurrentScene();
                 break;
             }
         }
 
-        auto window = scene->GetWindowManager().GetWindow();
-        const auto size = window->getSize();
+        auto& windowManager = scene->GetWindowManager();
+        auto window = windowManager.GetWindow();
+        const auto bounds = windowManager.GetWindowBounds();
         OverlaySystem<Components...>::DrawCentered(
-            *window, "PAUSED", size.x, size.y / 2.0f - 36.0f, 4,
+            *window, "PAUSED", bounds.width, bounds.height / 2.0f - 36.0f, 4,
             sf::Color::White);
         OverlaySystem<Components...>::DrawCentered(
-            *window, "ESC TO RESUME", size.x, size.y / 2.0f + 30.0f, 2,
+            *window, "P OR ESC TO RESUME", bounds.width, bounds.height / 2.0f + 30.0f, 2,
             sf::Color(130, 205, 255));
         return ECSEngine::kContinue;
     }
