@@ -16,6 +16,15 @@ else()
     set(SFML_USE_SYSTEM_DEPS OFF)
     FetchContent_MakeAvailable(SFML)
 
+    if(APPLE)
+        # These C libraries define internal symbols that clash in unity builds.
+        foreach(dependency freetype ogg FLAC vorbis vorbisenc vorbisfile)
+            if(TARGET ${dependency})
+                set_target_properties(${dependency} PROPERTIES UNITY_BUILD OFF)
+            endif()
+        endforeach()
+    endif()
+
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(freetype PRIVATE harfbuzz)
     endif()
@@ -26,9 +35,11 @@ set(ECS_ENGINE_FILES
     Entity.h
     MathUtil.h
     Keyboard.h
+    SceneComponent.h
 )
 
 set(ECS_COMPONENT_FILES
+    AnimationComponent.h
     Component.h
     CameraComponent.h
     CollisionComponent.h
@@ -40,6 +51,7 @@ set(ECS_COMPONENT_FILES
 )
 
 set(ECS_SYSTEM_FILES
+    AnimationSystem.h
     CameraSystem.h
     ScoreSystem.h
     SpriteSystem.h
@@ -54,6 +66,7 @@ set(ECS_SYSTEM_FILES
 set(ECS_MANAGER_FILES
     EntityManager.h
     SoundManager.h SoundManager.cpp
+    ShaderManager.h ShaderManager.cpp
     SpriteManager.h SpriteManager.cpp
     SystemManager.h
     WindowManager.h WindowManager.cpp
