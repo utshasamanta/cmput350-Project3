@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -15,6 +14,7 @@
 #include "AnimationComponent.h"
 #include "CameraComponent.h"
 #include "CollisionComponent.h"
+#include "EffectsLogic.h"
 #include "GameComponents.h"
 #include "GravitySystem.h"
 #include "InputComponent.h"
@@ -269,51 +269,6 @@ void CreateImpactParticles(ECSEngine::EntityManager<Components...>& entities,
 }
 
 template <typename... Components>
-class GameSceneSystem : public ECSEngine::System<Components...> {
-public:
-    using PauseAction = std::function<void(ECSEngine::EngineView<Components...>*)>;
-
-    explicit GameSceneSystem(PauseAction showPause) : mShowPause(std::move(showPause)) {}
-
-    const std::string& GetName() const override {
-        static const std::string name("GameSceneSystem");
-        return name;
-    }
-
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
-                                 ECSEngine::SceneView<Components...>* sceneView) override {
-        auto& entities = sceneView->GetEntityManager();
-        const auto sceneID = FindSceneEntity(entities);
-        if (sceneID == ECSEngine::EntityManager<Components...>::kNullComponent) {
-            return ECSEngine::kContinue;
-        }
-
-        auto& scene = entities.template GetComponent<ECSEngine::SceneComponent>(sceneID);
-        const auto& session = entities.template GetComponent<GameSessionComponent>(sceneID);
-        if (!entities.IsValid(session.player) ||
-            !entities.template HasComponent<ECSEngine::InputComponent>(session.player)) {
-            return ECSEngine::kContinue;
-        }
-        auto& input =
-            entities.template GetComponent<ECSEngine::InputComponent>(session.player);
-        const bool enter = Pressed(input, ECSEngine::Key::Enter);
-        if (scene.mode == ECSEngine::SceneMode::Won && enter) {
-            return ECSEngine::kExit;
-        }
-        if (scene.mode == ECSEngine::SceneMode::Playing &&
-            Pressed(input, ECSEngine::Key::Escape)) {
-            mShowPause(engine);
-            input.keydown.reset(ECSEngine::Key::Escape);
-            input.lastKeydown.reset(ECSEngine::Key::Escape);
-        }
-        return ECSEngine::kContinue;
-    }
-
-private:
-    PauseAction mShowPause;
-};
-
-template <typename... Components>
 class GameLogicSystem : public ECSEngine::System<Components...> {
 public:
     GameLogicSystem(GameAssets assets, GameBalance balance)
@@ -353,8 +308,8 @@ public:
         UpdateProjectiles(entities, session);
         UpdateDeadEnemies(entities);
         UpdatePlayerDamage(entities, session.player);
-        UpdateParticles(entities);
-        UpdateSpores(entities, session.playFrames);
+        Game::UpdateParticles(entities);
+        Game::UpdateSpores(entities, session.playFrames);
         UpdatePortalAvailability(entities, session, scene->GetSoundManager());
         UpdatePortalInteraction(entities, session);
         return ECSEngine::kContinue;
@@ -805,66 +760,6 @@ private:
         }
     }
 
-    void UpdateParticles(ECSEngine::EntityManager<Components...>& entities) {
-        std::vector<ECSEngine::EntityID> expired;
-        for (const ECSEngine::Entity& entity : entities) {
-            const auto id = entity.GetID();
-            if (!entities.IsValid(id) || !entities.template HasComponent<ParticleComponent>(id)) {
-                continue;
-            }
-            auto& particle = entities.template GetComponent<ParticleComponent>(id);
-            --particle.lifetime;
-            if (particle.lifetime <= 0) {
-                expired.push_back(id);
-                continue;
-            }
-            if (entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
-                auto& sprite = entities.template GetComponent<ECSEngine::SpriteComponent>(id);
-                auto tint = particle.tint;
-                tint.a = static_cast<std::uint8_t>(255 * particle.lifetime / 18);
-                sprite.tint = tint;
-            }
-        }
-        for (const auto id : expired) {
-            entities.RemoveEntity(id);
-        }
-    }
-
-    void UpdateSpores(ECSEngine::EntityManager<Components...>& entities, int playFrames) {
-        for (const ECSEngine::Entity& entity : entities) {
-            const auto id = entity.GetID();
-            if (!entities.IsValid(id) ||
-                !entities.template HasComponent<SporeComponent>(id) ||
-                !entities.template HasComponent<ECSEngine::LocationComponent>(id)) {
-                continue;
-            }
-            auto& spore = entities.template GetComponent<SporeComponent>(id);
-            auto& location =
-                entities.template GetComponent<ECSEngine::LocationComponent>(id);
-            if (--spore.lifetime <= 0) {
-                spore.lifetime = spore.maxLifetime;
-                spore.baseY = 80.0f + std::fmod(spore.phase * 137.0f, 600.0f);
-            }
-            location.loc.x += spore.drift;
-            if (location.loc.x > 4700.0f) {
-                location.loc.x = -100.0f;
-            } else if (location.loc.x < -100.0f) {
-                location.loc.x = 4700.0f;
-            }
-            location.loc.y = spore.baseY +
-                std::sin(static_cast<float>(playFrames) * 0.025f + spore.phase) * 14.0f;
-            if (entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
-                auto& sprite = entities.template GetComponent<ECSEngine::SpriteComponent>(id);
-                auto tint = sf::Color::White;
-                tint.a = static_cast<std::uint8_t>(
-                    60 + static_cast<int>(75.0f *
-                    (0.5f + 0.5f * std::sin(static_cast<float>(playFrames) * 0.04f +
-                                             spore.phase))));
-                sprite.tint = tint;
-            }
-        }
-    }
-
     void UpdatePortalAvailability(ECSEngine::EntityManager<Components...>& entities,
                                   const GameSessionComponent& session,
                                   ECSEngine::SoundManager& sounds) {
@@ -1154,87 +1049,6 @@ public:
         const float textWidth = static_cast<float>(text.size()) * 6.0f * scale;
         DrawText(window, text, (static_cast<float>(width) - textWidth) / 2.0f,
                  y, scale, color);
-    }
-};
-
-template <typename... Components>
-class StartMenuSystem : public ECSEngine::System<Components...> {
-public:
-    using StartAction = std::function<void(ECSEngine::EngineView<Components...>*)>;
-
-    explicit StartMenuSystem(StartAction startGame) : mStartGame(std::move(startGame)) {}
-
-    const std::string& GetName() const override {
-        static const std::string name("StartMenuSystem");
-        return name;
-    }
-
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
-                                 ECSEngine::SceneView<Components...>* scene) override {
-        auto& entities = scene->GetEntityManager();
-        for (const auto& entity : entities) {
-            const auto id = entity.GetID();
-            if (entities.IsValid(id) &&
-                entities.template HasComponent<ECSEngine::InputComponent>(id) &&
-                Pressed(entities.template GetComponent<ECSEngine::InputComponent>(id),
-                        ECSEngine::Key::Enter)) {
-                mStartGame(engine);
-                break;
-            }
-        }
-
-        auto window = scene->GetWindowManager().GetWindow();
-        const auto size = window->getSize();
-        OverlaySystem<Components...>::DrawCentered(
-            *window, "THE", size.x, size.y / 2.0f - 126.0f, 4,
-            sf::Color(220, 32, 42));
-        OverlaySystem<Components...>::DrawCentered(
-            *window, "UPSIDE DOWN", size.x, size.y / 2.0f - 78.0f, 4,
-            sf::Color(220, 32, 42));
-        OverlaySystem<Components...>::DrawCentered(
-            *window, "PRESS ENTER", size.x, size.y / 2.0f - 18.0f, 3,
-            sf::Color::White);
-        OverlaySystem<Components...>::DrawCentered(
-            *window, "MOVE AND JUMP TO FIND THE POWER CORE", size.x,
-            size.y / 2.0f + 36.0f, 1, sf::Color(130, 205, 255));
-        return ECSEngine::kContinue;
-    }
-
-private:
-    StartAction mStartGame;
-};
-
-template <typename... Components>
-class PauseSystem : public ECSEngine::System<Components...> {
-public:
-    const std::string& GetName() const override {
-        static const std::string name("PauseSystem");
-        return name;
-    }
-
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
-                                 ECSEngine::SceneView<Components...>* scene) override {
-        auto& entities = scene->GetEntityManager();
-        for (const auto& entity : entities) {
-            const auto id = entity.GetID();
-            if (entities.IsValid(id) &&
-                entities.template HasComponent<ECSEngine::InputComponent>(id) &&
-                Pressed(entities.template GetComponent<ECSEngine::InputComponent>(id),
-                        ECSEngine::Key::Escape)) {
-                engine->RemoveCurrentScene();
-                break;
-            }
-        }
-
-        auto window = scene->GetWindowManager().GetWindow();
-        const auto size = window->getSize();
-        OverlaySystem<Components...>::DrawCentered(
-            *window, "PAUSED", size.x, size.y / 2.0f - 36.0f, 4,
-            sf::Color::White);
-        OverlaySystem<Components...>::DrawCentered(
-            *window, "ESC TO RESUME", size.x, size.y / 2.0f + 30.0f, 2,
-            sf::Color(130, 205, 255));
-        return ECSEngine::kContinue;
     }
 };
 

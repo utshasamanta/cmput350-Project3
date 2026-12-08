@@ -7,6 +7,7 @@
 #include "GameComponents.h"
 #include "GameSystems.h"
 #include "InputSystem.h"
+#include "SceneSystems.h"
 #include <SFML/Window/Context.hpp>
 
 using namespace ECSEngine;
