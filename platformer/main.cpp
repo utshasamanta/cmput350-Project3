@@ -411,6 +411,7 @@ int main(int argc, char* argv[]) {
     sounds.RegisterSound(gResourcePath + "footstep_grass_003.ogg", "land");
     sounds.RegisterSound(gResourcePath + "sfx_gem.ogg", "collect");
     sounds.RegisterSound(gResourcePath + "footstep_snow_001.ogg", "wall");
+    sounds.RegisterSound(gResourcePath + "nearportal.ogg", "nearportal");
     sounds.RegisterSound(gResourcePath + "Stranger_Things_-_Stranger_Things_-_Original_Soundtrack_Vol._1_(mp3.pm).ogg", "backgroundMusic");
     sounds.GetSound("backgroundMusic").setLooping(true);
     sounds.GetSound("backgroundMusic").setVolume(20.f);

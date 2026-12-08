@@ -137,6 +137,11 @@ struct GameBalance {
     int bossHits{kBossHitsToDefeat};
     int attackCooldownFrames{kAttackCooldownFrames};
     int projectileLifetimeFrames{kProjectileLifetimeFrames};
+    float normalEnemySpeed{1.35f};
+    float bossSpeed{2.6f};
+    float normalEnemyPursuitRange{560.0f};
+    float bossPursuitRange{900.0f};
+    int bossContactDamage{2};
 };
 
 }  // namespace Game

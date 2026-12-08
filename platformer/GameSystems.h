@@ -19,6 +19,7 @@
 #include "LocationComponent.h"
 #include "MovementSystem.h"
 #include "SceneComponent.h"
+#include "SoundManager.h"
 #include "SpriteComponent.h"
 #include "SystemManager.h"
 
@@ -36,6 +37,11 @@ ECSEngine::Rect GetWorldBox(ECSEngine::EntityManager<Components...>& entities,
     return {{location.loc.x + collision.collisionBox.topLeft.x,
              location.loc.y + collision.collisionBox.topLeft.y},
             collision.collisionBox.width, collision.collisionBox.height};
+}
+
+inline ECSEngine::Rect GetEnemyCollisionBox(bool boss) {
+    return boss ? ECSEngine::Rect{{28.0f, 30.0f}, 152.0f, 164.0f}
+                : ECSEngine::Rect{{28.0f, 24.0f}, 72.0f, 136.0f};
 }
 
 inline bool Overlaps(const ECSEngine::Rect& first, const ECSEngine::Rect& second) {
@@ -179,8 +185,7 @@ ECSEngine::EntityID CreateEnemy(ECSEngine::EntityManager<Components...>& entitie
 
     ECSEngine::CollisionComponent collision{};
     collision.staticEntity = false;
-    collision.collisionBox = boss ? ECSEngine::Rect{{28.0f, 30.0f}, 152.0f, 164.0f}
-                                  : ECSEngine::Rect{{28.0f, 24.0f}, 72.0f, 136.0f};
+    collision.collisionBox = GetEnemyCollisionBox(boss);
     collision.previousCollisionBox = {
         {position.x + collision.collisionBox.topLeft.x,
          position.y + collision.collisionBox.topLeft.y},
@@ -190,9 +195,10 @@ ECSEngine::EntityID CreateEnemy(ECSEngine::EntityManager<Components...>& entitie
     EnemyComponent enemy;
     enemy.health = boss ? balance.bossHits : balance.normalEnemyHits;
     enemy.maxHealth = enemy.health;
+    enemy.damage = boss ? balance.bossContactDamage : 1;
     enemy.zoneIndex = zoneIndex;
     enemy.zoneEntity = zoneEntity;
-    enemy.speed = boss ? 1.0f : 1.35f;
+    enemy.speed = boss ? balance.bossSpeed : balance.normalEnemySpeed;
     enemy.boss = boss;
     entities.template AddComponent<EnemyComponent>(id, enemy);
     return id;
@@ -362,7 +368,7 @@ public:
         UpdatePlayerDamage(entities, session.player);
         UpdateParticles(entities);
         UpdateSpores(entities, session.playFrames);
-        UpdatePortalAvailability(entities, session);
+        UpdatePortalAvailability(entities, session, engine->GetSoundManager());
         UpdatePortalInteraction(entities, session);
         return ECSEngine::kContinue;
     }
@@ -524,13 +530,21 @@ private:
                 SetGate(entities, zone.rightGate, true);
                 const int enemyCount = zone.bossZone ? 1 : 2;
                 zone.remainingEnemies = enemyCount;
+                float playerFeetY = playerPosition.y;
+                if (entities.template HasComponent<ECSEngine::CollisionComponent>(session.player)) {
+                    const auto playerBox = GetWorldBox(entities, session.player);
+                    playerFeetY = playerBox.topLeft.y + playerBox.height;
+                }
+                const auto enemyCollisionBox = GetEnemyCollisionBox(zone.bossZone);
+                const float enemyY =
+                    playerFeetY - enemyCollisionBox.topLeft.y - enemyCollisionBox.height;
                 for (int index = 0; index < enemyCount; ++index) {
                     const float x = zone.bossZone
                                         ? (zone.startX + zone.endX) * 0.5f
                                         : zone.startX + 170.0f +
                                               static_cast<float>(index) * 260.0f;
                     CreateEnemy(entities, mAssets, mBalance,
-                                {x, playerPosition.y}, zone.zoneIndex, zoneID, zone.bossZone);
+                                {x, enemyY}, zone.zoneIndex, zoneID, zone.bossZone);
                 }
             }
             if (zone.activated && !zone.cleared && zone.remainingEnemies == 0) {
@@ -561,7 +575,9 @@ private:
             const auto position =
                 entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
             const float distance = playerPosition.x - position.x;
-            movement.velocity.x = std::abs(distance) < 560.0f
+            const float pursuitRange =
+                enemy.boss ? mBalance.bossPursuitRange : mBalance.normalEnemyPursuitRange;
+            movement.velocity.x = std::abs(distance) < pursuitRange
                                       ? (distance < 0.0f ? -enemy.speed : enemy.speed)
                                       : 0.0f;
             if (enemy.attackCooldown > 0) {
@@ -731,7 +747,7 @@ private:
                 !Overlaps(playerBox, GetWorldBox(entities, id))) {
                 continue;
             }
-            --player.health;
+            player.health -= entities.template GetComponent<EnemyComponent>(id).damage;
             player.invulnerabilityFrames = 60;
             player.damageAnimationFrames = 12;
             player.attacking = false;
@@ -822,7 +838,8 @@ private:
     }
 
     void UpdatePortalAvailability(ECSEngine::EntityManager<Components...>& entities,
-                                  const GameSessionComponent& session) {
+                                  const GameSessionComponent& session,
+                                  ECSEngine::SoundManager& sounds) {
         if (!entities.IsValid(session.portal) ||
             !entities.template HasComponent<PortalComponent>(session.portal)) {
             return;
@@ -847,6 +864,9 @@ private:
             return;
         }
         portal.active = active;
+        if (active) {
+            sounds.GetSound("nearportal").play();
+        }
         auto& sprite =
             entities.template GetComponent<ECSEngine::SpriteComponent>(session.portal);
         sprite.tint = active ? sf::Color::White : sf::Color(255, 255, 255, 100);

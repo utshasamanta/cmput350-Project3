@@ -271,6 +271,90 @@ void TestDashAvoidsContactDamage() {
           "Enemy contact should damage the player after the dash ends");
 }
 
+void TestVecnaChasesAndHitsHarder() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{0.0f, 0.0f}, 32.0f, 32.0f};
+    entities.AddComponent(player, playerCollision);
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
+
+    Game::GameAssets assets;
+    Game::GameBalance balance;
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, balance);
+    const auto boss = Game::CreateEnemy(
+        entities, assets, balance, {700.0f, 0.0f}, 2, Game::kNoZone, true);
+
+    logic.Run(&engine);
+    Check(entities.GetComponent<MovementComponent>(boss).velocity.x == -balance.bossSpeed,
+          "Vecna should chase Eleven from farther away and faster than a Demogorgon");
+
+    entities.GetComponent<LocationComponent>(boss).loc = {0.0f, 0.0f};
+    logic.Run(&engine);
+    Check(entities.GetComponent<Game::PlayerComponent>(player).health ==
+              5 - balance.bossContactDamage,
+          "Vecna should deal his configured contact damage");
+}
+
+void TestBossSpawnsAtPlayerFeet() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{180.0f, 520.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{1, 5, 0, 0, 0, true});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+    entities.AddComponent(player, playerCollision);
+
+    const auto leftGate = entities.CreateEntity("left-gate");
+    const auto rightGate = entities.CreateEntity("right-gate");
+    for (const auto gate : {leftGate, rightGate}) {
+        entities.AddComponent(gate, LocationComponent{{0.0f, 0.0f}});
+        entities.AddComponent(gate, SpriteComponent{});
+        entities.AddComponent(gate, Game::GateComponent{});
+    }
+
+    const auto zone = entities.CreateEntity("boss-zone");
+    entities.AddComponent(zone, Game::CombatZoneComponent{
+        100.0f, 600.0f, leftGate, rightGate, 2, 0, false, false, true});
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    Game::GameSessionComponent sessionData{};
+    sessionData.player = player;
+    sessionData.powerSnack = EntityManager<TEST_COMPONENTS>::kNullComponent;
+    entities.AddComponent(session, sessionData);
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
+    logic.Run(&engine);
+
+    EntityID boss = EntityManager<TEST_COMPONENTS>::kNullComponent;
+    for (const auto& entity : entities) {
+        const auto id = entity.GetID();
+        if (entities.IsValid(id) && entities.HasComponent<Game::EnemyComponent>(id) &&
+            entities.GetComponent<Game::EnemyComponent>(id).boss) {
+            boss = id;
+            break;
+        }
+    }
+    Check(entities.IsValid(boss), "The activated boss zone should spawn Vecna");
+    const auto playerBox = Game::GetWorldBox(entities, player);
+    const auto bossBox = Game::GetWorldBox(entities, boss);
+    Check(bossBox.topLeft.y + bossBox.height == playerBox.topLeft.y + playerBox.height,
+          "Vecna should spawn with his feet on the player's floor instead of inside it");
+}
+
 void TestEnemiesWaitForPowerPickup() {
     TestEngine engine;
     auto& entities = engine.entities;
@@ -331,6 +415,7 @@ void TestEnemiesWaitForPowerPickup() {
 
 void TestCollectiblesAndStoryGatedPortal() {
     TestEngine engine;
+    engine.sounds.RegisterSound("assets/nearportal.ogg", "nearportal");
     auto& entities = engine.entities;
     const auto player = entities.CreateEntity("player");
     entities.AddComponent(player, LocationComponent{{0.0f, 0.0f}});
@@ -535,6 +620,8 @@ int main() {
     TestSceneTransitionsAndSingleAttack();
     TestConfigurableEnemyHitCounts();
     TestDashAvoidsContactDamage();
+    TestVecnaChasesAndHitsHarder();
+    TestBossSpawnsAtPlayerFeet();
     TestEnemiesWaitForPowerPickup();
     TestCollectiblesAndStoryGatedPortal();
     TestLoopingAndOneShotAnimations();
