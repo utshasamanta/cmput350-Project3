@@ -6,10 +6,10 @@
 
 namespace ECSEngine {
 
-enum class SceneMode { Menu, Playing, Paused, Won };
+enum class SceneMode { Playing, Won };
 
 struct SceneComponent {
-    SceneMode mode{SceneMode::Menu};
+    SceneMode mode{SceneMode::Playing};
 };
 
 template <typename... Components>

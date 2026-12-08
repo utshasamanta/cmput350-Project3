@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -268,14 +269,18 @@ void CreateImpactParticles(ECSEngine::EntityManager<Components...>& entities,
 }
 
 template <typename... Components>
-class SceneManagerSystem : public ECSEngine::System<Components...> {
+class GameSceneSystem : public ECSEngine::System<Components...> {
 public:
+    using PauseAction = std::function<void(ECSEngine::EngineView<Components...>*)>;
+
+    explicit GameSceneSystem(PauseAction showPause) : mShowPause(std::move(showPause)) {}
+
     const std::string& GetName() const override {
-        static const std::string name("SceneManagerSystem");
+        static const std::string name("GameSceneSystem");
         return name;
     }
 
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>*,
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
                                  ECSEngine::SceneView<Components...>* sceneView) override {
         auto& entities = sceneView->GetEntityManager();
         const auto sceneID = FindSceneEntity(entities);
@@ -289,35 +294,23 @@ public:
             !entities.template HasComponent<ECSEngine::InputComponent>(session.player)) {
             return ECSEngine::kContinue;
         }
-        const auto& input =
+        auto& input =
             entities.template GetComponent<ECSEngine::InputComponent>(session.player);
         const bool enter = Pressed(input, ECSEngine::Key::Enter);
-        const bool escape = Pressed(input, ECSEngine::Key::Escape);
-
-        switch (scene.mode) {
-            case ECSEngine::SceneMode::Menu:
-                if (enter) {
-                    scene.mode = ECSEngine::SceneMode::Playing;
-                }
-                break;
-            case ECSEngine::SceneMode::Playing:
-                if (escape) {
-                    scene.mode = ECSEngine::SceneMode::Paused;
-                }
-                break;
-            case ECSEngine::SceneMode::Paused:
-                if (escape) {
-                    scene.mode = ECSEngine::SceneMode::Playing;
-                }
-                break;
-            case ECSEngine::SceneMode::Won:
-                if (enter) {
-                    scene.mode = ECSEngine::SceneMode::Menu;
-                }
-                break;
+        if (scene.mode == ECSEngine::SceneMode::Won && enter) {
+            return ECSEngine::kExit;
+        }
+        if (scene.mode == ECSEngine::SceneMode::Playing &&
+            Pressed(input, ECSEngine::Key::Escape)) {
+            mShowPause(engine);
+            input.keydown.reset(ECSEngine::Key::Escape);
+            input.lastKeydown.reset(ECSEngine::Key::Escape);
         }
         return ECSEngine::kContinue;
     }
+
+private:
+    PauseAction mShowPause;
 };
 
 template <typename... Components>
@@ -967,35 +960,16 @@ public:
         const auto& session =
             entities.template GetComponent<GameSessionComponent>(sceneID);
 
-        if (scene.mode == ECSEngine::SceneMode::Menu ||
-            scene.mode == ECSEngine::SceneMode::Paused ||
-            scene.mode == ECSEngine::SceneMode::Won) {
+        if (scene.mode == ECSEngine::SceneMode::Won) {
             sf::RectangleShape shade({static_cast<float>(size.x), static_cast<float>(size.y)});
-            shade.setFillColor(sf::Color(5, 7, 24,
-                                         scene.mode == ECSEngine::SceneMode::Menu ? 220 : 185));
+            shade.setFillColor(sf::Color(5, 7, 24, 185));
             window->draw(shade);
-            if (scene.mode == ECSEngine::SceneMode::Menu) {
-                DrawCentered(*window, "THE", size.x, size.y / 2.0f - 126.0f, 4,
-                             sf::Color(220, 32, 42));
-                DrawCentered(*window, "UPSIDE DOWN", size.x, size.y / 2.0f - 78.0f, 4,
-                             sf::Color(220, 32, 42));
-                DrawCentered(*window, "PRESS ENTER", size.x, size.y / 2.0f - 18.0f, 3,
-                             sf::Color::White);
-                DrawCentered(*window, "MOVE AND JUMP TO FIND THE POWER CORE",
-                             size.x, size.y / 2.0f + 36.0f, 1, sf::Color(130, 205, 255));
-            } else if (scene.mode == ECSEngine::SceneMode::Paused) {
-                DrawCentered(*window, "PAUSED", size.x, size.y / 2.0f - 36.0f, 4,
-                             sf::Color::White);
-                DrawCentered(*window, "ESC TO RESUME", size.x, size.y / 2.0f + 30.0f, 2,
-                             sf::Color(130, 205, 255));
-            } else {
-                DrawCentered(*window, "RIFT STABLE", size.x, size.y / 2.0f - 42.0f, 4,
-                             sf::Color(185, 143, 255));
-                DrawCentered(*window, "YOU ESCAPED", size.x, size.y / 2.0f + 26.0f, 2,
-                             sf::Color::White);
-                DrawCentered(*window, "ENTER FOR MENU", size.x, size.y / 2.0f + 58.0f, 1,
-                             sf::Color(130, 205, 255));
-            }
+            DrawCentered(*window, "RIFT STABLE", size.x, size.y / 2.0f - 42.0f, 4,
+                         sf::Color(185, 143, 255));
+            DrawCentered(*window, "YOU ESCAPED", size.x, size.y / 2.0f + 26.0f, 2,
+                         sf::Color::White);
+            DrawCentered(*window, "ENTER FOR MENU", size.x, size.y / 2.0f + 58.0f, 1,
+                         sf::Color(130, 205, 255));
         } else if (scene.mode == ECSEngine::SceneMode::Playing) {
             DrawText(*window, "WASD ARROWS MOVE  SPACE JUMP  DOWN DROP", 16.0f, 14.0f, 1,
                      sf::Color(220, 230, 255));
@@ -1121,7 +1095,7 @@ public:
         return ECSEngine::kContinue;
     }
 
-private:
+public:
     static std::array<std::uint8_t, 7> Glyph(char character) {
         switch (character) {
             case 'A': return {14, 17, 17, 31, 17, 17, 17};
@@ -1180,6 +1154,87 @@ private:
         const float textWidth = static_cast<float>(text.size()) * 6.0f * scale;
         DrawText(window, text, (static_cast<float>(width) - textWidth) / 2.0f,
                  y, scale, color);
+    }
+};
+
+template <typename... Components>
+class StartMenuSystem : public ECSEngine::System<Components...> {
+public:
+    using StartAction = std::function<void(ECSEngine::EngineView<Components...>*)>;
+
+    explicit StartMenuSystem(StartAction startGame) : mStartGame(std::move(startGame)) {}
+
+    const std::string& GetName() const override {
+        static const std::string name("StartMenuSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
+                                 ECSEngine::SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
+        for (const auto& entity : entities) {
+            const auto id = entity.GetID();
+            if (entities.IsValid(id) &&
+                entities.template HasComponent<ECSEngine::InputComponent>(id) &&
+                Pressed(entities.template GetComponent<ECSEngine::InputComponent>(id),
+                        ECSEngine::Key::Enter)) {
+                mStartGame(engine);
+                break;
+            }
+        }
+
+        auto window = scene->GetWindowManager().GetWindow();
+        const auto size = window->getSize();
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "THE", size.x, size.y / 2.0f - 126.0f, 4,
+            sf::Color(220, 32, 42));
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "UPSIDE DOWN", size.x, size.y / 2.0f - 78.0f, 4,
+            sf::Color(220, 32, 42));
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "PRESS ENTER", size.x, size.y / 2.0f - 18.0f, 3,
+            sf::Color::White);
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "MOVE AND JUMP TO FIND THE POWER CORE", size.x,
+            size.y / 2.0f + 36.0f, 1, sf::Color(130, 205, 255));
+        return ECSEngine::kContinue;
+    }
+
+private:
+    StartAction mStartGame;
+};
+
+template <typename... Components>
+class PauseSystem : public ECSEngine::System<Components...> {
+public:
+    const std::string& GetName() const override {
+        static const std::string name("PauseSystem");
+        return name;
+    }
+
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine,
+                                 ECSEngine::SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
+        for (const auto& entity : entities) {
+            const auto id = entity.GetID();
+            if (entities.IsValid(id) &&
+                entities.template HasComponent<ECSEngine::InputComponent>(id) &&
+                Pressed(entities.template GetComponent<ECSEngine::InputComponent>(id),
+                        ECSEngine::Key::Escape)) {
+                engine->RemoveCurrentScene();
+                break;
+            }
+        }
+
+        auto window = scene->GetWindowManager().GetWindow();
+        const auto size = window->getSize();
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "PAUSED", size.x, size.y / 2.0f - 36.0f, 4,
+            sf::Color::White);
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "ESC TO RESUME", size.x, size.y / 2.0f + 30.0f, 2,
+            sf::Color(130, 205, 255));
+        return ECSEngine::kContinue;
     }
 };
 

@@ -418,17 +418,19 @@ void CreateSpores(ECSEngine::EntityManager<COMPONENTS>& entities,
     }
 }
 
-int main(int argc, char* argv[]) {
-    if (argc >= 3 && argv[1] == std::string("-path")) {
-        gResourcePath = argv[2];
-    }
-    std::cout << "Usage: " << argv[0] << " [-path resource_path]\n";
-    std::cout << "Using resource path: " << gResourcePath << "\n";
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreatePauseScene(
+    ECSEngine::EngineView<COMPONENTS>& engine) {
+    auto scene = engine.MakeScene();
+    auto& entities = scene->GetEntityManager();
+    const auto input = entities.CreateEntity("pause-input");
+    entities.AddComponent(input, ECSEngine::InputComponent{input});
+    scene->GetSystemManager().AddSystem(
+        std::make_unique<Game::PauseSystem<COMPONENTS>>());
+    return scene;
+}
 
-    if (!gResourcePath.empty() && gResourcePath.back() != '/') {
-        gResourcePath += '/';
-    }
-    Engine engine(1024, 768, "The Upside Down");
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
+    ECSEngine::EngineView<COMPONENTS>& engine) {
     auto scene = engine.MakeScene();
     auto& sm = scene->GetSystemManager();
     auto& entityManager = scene->GetEntityManager();
@@ -522,7 +524,8 @@ int main(int argc, char* argv[]) {
     entityManager.AddComponent(portal, Game::PortalComponent{false});
 
     const auto session = entityManager.CreateEntity("game-session");
-    entityManager.AddComponent(session, ECSEngine::SceneComponent{});
+    entityManager.AddComponent(
+        session, ECSEngine::SceneComponent{ECSEngine::SceneMode::Playing});
     Game::GameSessionComponent sessionData{};
     sessionData.player = player;
     sessionData.powerSnack = snack;
@@ -537,7 +540,11 @@ int main(int argc, char* argv[]) {
     entityManager.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
 
     // Add all systems
-    sm.AddSystem(std::make_unique<Game::SceneManagerSystem<COMPONENTS>>());
+    const auto showPause = [](ECSEngine::EngineView<COMPONENTS>* engineView) {
+        engineView->AddScene(CreatePauseScene(*engineView));
+    };
+
+    sm.AddSystem(std::make_unique<Game::GameSceneSystem<COMPONENTS>>(showPause));
     sm.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::InputSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::GravitySystem<COMPONENTS>>());
@@ -550,7 +557,37 @@ int main(int argc, char* argv[]) {
     sm.AddSystem(std::make_unique<ECSEngine::SpawnSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<Game::OverlaySystem<COMPONENTS>>());
 
-    engine.AddScene(scene);
+    return scene;
+}
+
+std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateStartMenuScene(
+    ECSEngine::EngineView<COMPONENTS>& engine) {
+    auto scene = engine.MakeScene();
+    auto& entities = scene->GetEntityManager();
+    const auto input = entities.CreateEntity("start-menu-input");
+    entities.AddComponent(input, ECSEngine::InputComponent{input});
+
+    const auto startGame = [](ECSEngine::EngineView<COMPONENTS>* engineView) {
+        engineView->AddScene(CreateGameScene(*engineView));
+    };
+    scene->GetSystemManager().AddSystem(
+        std::make_unique<Game::StartMenuSystem<COMPONENTS>>(startGame));
+    return scene;
+}
+
+int main(int argc, char* argv[]) {
+    if (argc >= 3 && argv[1] == std::string("-path")) {
+        gResourcePath = argv[2];
+    }
+    std::cout << "Usage: " << argv[0] << " [-path resource_path]\n";
+    std::cout << "Using resource path: " << gResourcePath << "\n";
+
+    if (!gResourcePath.empty() && gResourcePath.back() != '/') {
+        gResourcePath += '/';
+    }
+
+    Engine engine(1024, 768, "The Upside Down");
+    engine.AddScene(CreateStartMenuScene(engine));
     engine.Run();
     return 0;
 }

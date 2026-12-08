@@ -88,7 +88,7 @@ void TestSceneTransitionsAndSingleAttack() {
     entities.AddComponent(player, AnimationComponent{});
 
     const auto session = entities.CreateEntity("session");
-    entities.AddComponent(session, SceneComponent{});
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
     entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
 
     Game::GameAssets assets;
@@ -101,31 +101,15 @@ void TestSceneTransitionsAndSingleAttack() {
           initialAnimation.frames[0] == 3 && initialAnimation.frames[1] == 4 &&
           initialAnimation.frames[2] == 5 && initialAnimation.frames[3] == 6,
           "Initial idle setup should register every idle frame");
-    Game::SceneManagerSystem<TEST_COMPONENTS> sceneSystem;
+    int pauseRequests = 0;
+    Game::GameSceneSystem<TEST_COMPONENTS> sceneSystem(
+        [&pauseRequests](EngineView<TEST_COMPONENTS>*) { ++pauseRequests; });
     Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
     auto& input = entities.GetComponent<InputComponent>(player);
 
-    SetKey(input, Key::Enter, true);
-    sceneSystem.Run(&engine, &engine);
-    Check(entities.GetComponent<SceneComponent>(session).mode == SceneMode::Playing,
-          "Enter should start the game");
-    SetKey(input, Key::Enter, false);
-
     SetKey(input, Key::Escape, true);
     sceneSystem.Run(&engine, &engine);
-    Check(entities.GetComponent<SceneComponent>(session).mode == SceneMode::Paused,
-          "Escape should pause the game");
-    const auto pausedFrames = entities.GetComponent<Game::GameSessionComponent>(session).playFrames;
-    logic.Run(&engine, &engine);
-    Check(entities.GetComponent<Game::GameSessionComponent>(session).playFrames == pausedFrames,
-          "Gameplay timers should stop while paused");
-
-    SetKey(input, Key::Escape, false);
-    sceneSystem.Run(&engine, &engine);
-    SetKey(input, Key::Escape, true);
-    sceneSystem.Run(&engine, &engine);
-    Check(entities.GetComponent<SceneComponent>(session).mode == SceneMode::Playing,
-          "Escape should resume the game");
+    Check(pauseRequests == 1, "Escape should request the pause scene");
     SetKey(input, Key::Escape, false);
 
     SetKey(input, Key::A, true);
