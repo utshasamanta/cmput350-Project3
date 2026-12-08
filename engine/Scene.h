@@ -3,6 +3,9 @@
 #include <memory>
 
 #include "EntityManager.h"
+#include "ShaderManager.h"
+#include "SoundManager.h"
+#include "SpriteManager.h"
 #include "SystemManager.h"
 #include "WindowManager.h"
 
@@ -26,6 +29,9 @@ public:
     virtual ~SceneView() = default;
     virtual EntityManager<Components...>& GetEntityManager() = 0;
     virtual SystemManager<Components...>& GetSystemManager() = 0;
+    virtual SoundManager& GetSoundManager() = 0;
+    virtual SpriteManager& GetSpriteManager() = 0;
+    virtual ShaderManager& GetShaderManager() = 0;
     virtual WindowManager& GetWindowManager() = 0;
     virtual tSceneReturn Run(EngineView<Components...>* engine) = 0;
 };
@@ -45,6 +51,10 @@ public:
     SystemManager<Components...>& GetSystemManager() override {
         return mSystemManager;
     }
+
+    SoundManager& GetSoundManager() override { return mSoundManager; }
+    SpriteManager& GetSpriteManager() override { return mSpriteManager; }
+    ShaderManager& GetShaderManager() override { return mShaderManager; }
 
     tSceneReturn Run(EngineView<Components...>* engine) override {
         const tSystemReturn result = mSystemManager.Run(engine, this);
@@ -66,7 +76,10 @@ private:
 
     EntityManager<Components...> mEntityManager;
     SystemManager<Components...> mSystemManager;
+    SoundManager mSoundManager;
+    SpriteManager mSpriteManager;
+    ShaderManager mShaderManager;
     WindowManager mWindowManager;
 };
 
-}
+}  // namespace ECSEngine

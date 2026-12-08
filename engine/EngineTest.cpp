@@ -11,15 +11,24 @@ using namespace ECSEngine;
     SpriteComponent, SpawnComponent, ScoreComponent, CameraShake, RespawnComponent
 
 // Spawning and score updates do not need a window or loaded textures.
-class TestEngine : public EngineView<TEST_COMPONENTS> {
+class TestEngine : public EngineView<TEST_COMPONENTS>, public SceneView<TEST_COMPONENTS> {
 public:
     EntityManager<TEST_COMPONENTS>& GetEntityManager() override { return entities; }
     SoundManager& GetSoundManager() override { return sounds; }
     ShaderManager& GetShaderManager() override { return shaders; }
     SpriteManager& GetSpriteManager() override { return sprites; }
     WindowManager& GetWindowManager() override { throw std::runtime_error("No test window"); }
+    SystemManager<TEST_COMPONENTS>& GetSystemManager() override { return systems; }
+    tSceneReturn Run(EngineView<TEST_COMPONENTS>*) override { return kSceneContinue; }
+
+    std::shared_ptr<SceneView<TEST_COMPONENTS>> GetScene() override { return nullptr; }
+    std::shared_ptr<SceneView<TEST_COMPONENTS>> MakeScene() override { return nullptr; }
+    void AddScene(std::shared_ptr<SceneView<TEST_COMPONENTS>>) override {}
+    void RemoveCurrentScene() override {}
+    void Close() override {}
 
     EntityManager<TEST_COMPONENTS> entities;
+    SystemManager<TEST_COMPONENTS> systems;
     SoundManager sounds;
     ShaderManager shaders;
     SpriteManager sprites;
@@ -45,7 +54,7 @@ void TestStarCollisionVelocities() {
             engine.entities.GetComponent<MovementComponent>(1).velocity =
                 axis == 0 ? Point2D{secondSpeed, -2.0f} : Point2D{-2.0f, secondSpeed};
             CollisionSystem<TEST_COMPONENTS> collision;
-            collision.Run(&engine);
+            collision.Run(&engine, &engine);
             const auto a = engine.entities.GetComponent<MovementComponent>(0).velocity;
             const auto b = engine.entities.GetComponent<MovementComponent>(1).velocity;
             Check((axis == 0 ? a.x : a.y) == (separating ? firstSpeed : secondSpeed));
@@ -71,9 +80,9 @@ int main() {
         entities.AddComponent(id, SpawnComponent{id, "star", 7, 2, 2, 2});
     }
     SpawnSystem<TEST_COMPONENTS> spawn;
-    spawn.Run(&engine);
+    spawn.Run(&engine, &engine);
     Check(entities.GetComponent<SpawnComponent>(0).totalSpawns == 2);
-    spawn.Run(&engine);
+    spawn.Run(&engine, &engine);
     int stars = 0;
     for (const auto& entity : entities) {
         const auto id = entity.GetID();
@@ -96,7 +105,7 @@ int main() {
     }
     Check(stars == 40);
     for (int frame = 0; frame < 10; ++frame) {
-        spawn.Run(&engine);
+        spawn.Run(&engine, &engine);
     }
     stars = 0;
     for (const auto& entity : entities) {
@@ -110,10 +119,10 @@ int main() {
     const auto continuous = entities.CreateEntity("spawner");
     entities.AddComponent(continuous, LocationComponent{{100.0f, 200.0f}});
     entities.AddComponent(continuous, SpawnComponent{continuous, "star", 7, 2, 2, -1});
-    spawn.Run(&engine);
+    spawn.Run(&engine, &engine);
     Check(entities.GetComponent<SpawnComponent>(continuous).timeToNextSpawn == 1);
     for (int frame = 1; frame < 50; ++frame) {
-        spawn.Run(&engine);
+        spawn.Run(&engine, &engine);
     }
     stars = 0;
     for (const auto& entity : entities) {
@@ -140,7 +149,7 @@ int main() {
     const int displayed[] = {0, 9, 10, 105, 999, 999, 0};
     for (int i = 0; i < 7; ++i) {
         entities.GetComponent<ScoreComponent>(scoreID).score = values[i];
-        scoreSystem.Run(&engine);
+        scoreSystem.Run(&engine, &engine);
         int value = displayed[i];
         for (int digit = 2; digit >= 0; --digit) {
             Check(entities.GetComponent<SpriteComponent>(score.digitID[digit]).textureID ==
@@ -150,6 +159,6 @@ int main() {
         Check(entities.GetComponent<ScoreComponent>(scoreID).score == values[i]);
     }
     entities.RemoveEntity(score.digitID[0]);
-    scoreSystem.Run(&engine);
+    scoreSystem.Run(&engine, &engine);
     std::cout << "Star spawning and score checks passed\n";
 }

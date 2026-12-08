@@ -23,10 +23,10 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
-        auto& entities = engine->GetEntityManager();
-        auto& sprites = engine->GetSpriteManager();
-        auto& windowManager = engine->GetWindowManager();
+    tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
+        auto& sprites = scene->GetSpriteManager();
+        auto& windowManager = scene->GetWindowManager();
         auto window = windowManager.GetWindow();
 
         struct DrawItem {
@@ -126,7 +126,7 @@ public:
             states.texture = batchTexture;
             states.shader = batchShader == kNoShader
                                 ? nullptr
-                                : &engine->GetShaderManager().GetShader(batchShader);
+                                : &scene->GetShaderManager().GetShader(batchShader);
             window->draw(batch, states);
             batch.clear();
         };

@@ -53,16 +53,15 @@ struct TileDefinition {
     ECSEngine::Rect collisionBounds;
 };
 
-void LoadMap(Engine& engine, const std::string& path, const std::string& file,
+void LoadMap(ECSEngine::EntityManager<COMPONENTS>& entities,
+             ECSEngine::SpriteManager& sprites,
+             const std::string& path, const std::string& file,
              ECSEngine::SpriteID platformSprite) {
     std::ifstream input(path + file);
 
     if (!input) {
         throw std::runtime_error("Could not open map: " + path + file);
     }
-
-    auto& sprites = engine.GetSpriteManager();
-    auto& entities = engine.GetEntityManager();
 
     std::string word;
     int dictionaryType;
@@ -244,8 +243,8 @@ std::array<ECSEngine::SpriteID, FrameCount> RegisterHorizontalStrip(
     return frames;
 }
 
-Game::GameAssets RegisterGameAssets(Engine& engine) {
-    auto& sprites = engine.GetSpriteManager();
+Game::GameAssets RegisterGameAssets(ECSEngine::SpriteManager& sprites,
+                                    ECSEngine::ShaderManager& shaders) {
     Game::GameAssets assets;
     assets.idleFrames = RegisterHorizontalStrip<4>(
         sprites, gResourcePath + "player/eleven_idle.png", 512, 128);
@@ -311,9 +310,9 @@ Game::GameAssets RegisterGameAssets(Engine& engine) {
     assets.compassSprite = sprites.RegisterTexture(
         gResourcePath + "collectibles/compass.png",
         {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
-    assets.projectileShader = engine.GetShaderManager().RegisterFragmentShader(
+    assets.projectileShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/psychic_glow.frag");
-    assets.portalShader = engine.GetShaderManager().RegisterFragmentShader(
+    assets.portalShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/portal_distortion.frag", false);
     return assets;
 }
@@ -426,21 +425,19 @@ int main(int argc, char* argv[]) {
     std::cout << "Usage: " << argv[0] << " [-path resource_path]\n";
     std::cout << "Using resource path: " << gResourcePath << "\n";
 
-<<<<<<< HEAD
     if (!gResourcePath.empty() && gResourcePath.back() != '/') {
         gResourcePath += '/';
     }
     Engine engine(1024, 768, "The Upside Down");
-=======
-    // Engine test code
-    Engine engine(1024, 768, "Test Engine");
     auto scene = engine.MakeScene();
     auto& sm = scene->GetSystemManager();
->>>>>>> 8f7cb91 (set up the baseline sceneview)
+    auto& entityManager = scene->GetEntityManager();
+    auto& sprites = scene->GetSpriteManager();
+    auto& shaders = scene->GetShaderManager();
+    auto& sounds = scene->GetSoundManager();
 
-    engine.GetWindowManager().GetWindow()->setFramerateLimit(60);
+    scene->GetWindowManager().GetWindow()->setFramerateLimit(60);
 
-    auto& sounds = engine.GetSoundManager();
     sounds.RegisterSound(gResourcePath + "sfx_jump.ogg", "jumpSmall");
     sounds.RegisterSound(gResourcePath + "sfx_jump-high.ogg", "jumpLong");
     sounds.RegisterSound(gResourcePath + "laserLarge_000.ogg", "dash");
@@ -453,12 +450,11 @@ int main(int argc, char* argv[]) {
     sounds.GetSound("backgroundMusic").setVolume(20.f);
     sounds.GetSound("backgroundMusic").play();
 
-    auto assets = RegisterGameAssets(engine);
+    auto assets = RegisterGameAssets(sprites, shaders);
     // Load the custom environment map; the sky map used the professor's art.
-    LoadMap(engine, gResourcePath, "world.map", assets.platformSprite);
-    engine.GetSpriteManager().Finalize();
+    LoadMap(entityManager, sprites, gResourcePath, "world.map", assets.platformSprite);
+    sprites.Finalize();
 
-    auto& entityManager = engine.GetEntityManager();
     CreateParallaxLayers(entityManager, assets);
     CreateEnvironmentArt(entityManager, assets);
     CreateSpores(entityManager, assets);
@@ -541,11 +537,7 @@ int main(int argc, char* argv[]) {
     entityManager.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
 
     // Add all systems
-<<<<<<< HEAD
-    auto& sm = engine.GetSystemManager();
     sm.AddSystem(std::make_unique<Game::SceneManagerSystem<COMPONENTS>>());
-=======
->>>>>>> 8f7cb91 (set up the baseline sceneview)
     sm.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::InputSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::GravitySystem<COMPONENTS>>());

@@ -16,8 +16,8 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* engine) override {
-        auto& entities = engine->GetEntityManager();
+    tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
         if (!IsGameplayActive<Components...>(entities)) {
             return kContinue;
         }

@@ -25,8 +25,8 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
-        auto& entityManager = engine->GetEntityManager();
+    tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
+        auto& entityManager = scene->GetEntityManager();
         if (!IsGameplayActive<Components...>(entityManager)) {
             return kContinue;
         }
@@ -154,7 +154,7 @@ public:
                 ++input.jumpFrames;
 
                 if (input.jumpFrames >= kLongJumpSoundFrame) {
-                    engine->GetSoundManager().GetSound("jumpLong").play();
+                    scene->GetSoundManager().GetSound("jumpLong").play();
                     input.jumpFrames = -1;
                 }
             }
@@ -164,7 +164,7 @@ public:
                 movement.velocity.y *= 0.45f;
 
                 if (input.jumpFrames > 0) {
-                    engine->GetSoundManager().GetSound("jumpSmall").play();
+                    scene->GetSoundManager().GetSound("jumpSmall").play();
                 }
 
                 input.jumpFrames = 0;
@@ -200,7 +200,7 @@ public:
                 movement.velocity.y = 0.0f;
 
                 input.lastDash = kDashIntervalFrames;
-                engine->GetSoundManager().GetSound("dash").play();
+                scene->GetSoundManager().GetSound("dash").play();
             }
         }
 

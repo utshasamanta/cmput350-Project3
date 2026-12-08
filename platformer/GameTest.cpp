@@ -19,18 +19,28 @@ using namespace ECSEngine;
         Game::GateComponent, Game::CombatZoneComponent, Game::PortalComponent,                       \
         Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent
 
-class TestEngine : public EngineView<TEST_COMPONENTS> {
+class TestEngine : public EngineView<TEST_COMPONENTS>, public SceneView<TEST_COMPONENTS> {
 public:
     SoundManager& GetSoundManager() override { return sounds; }
     ShaderManager& GetShaderManager() override { return shaders; }
     SpriteManager& GetSpriteManager() override { return sprites; }
     EntityManager<TEST_COMPONENTS>& GetEntityManager() override { return entities; }
+    SystemManager<TEST_COMPONENTS>& GetSystemManager() override { return systems; }
     WindowManager& GetWindowManager() override { throw std::runtime_error("No test window"); }
+
+    tSceneReturn Run(EngineView<TEST_COMPONENTS>*) override { return kSceneContinue; }
+
+    std::shared_ptr<SceneView<TEST_COMPONENTS>> GetScene() override { return nullptr; }
+    std::shared_ptr<SceneView<TEST_COMPONENTS>> MakeScene() override { return nullptr; }
+    void AddScene(std::shared_ptr<SceneView<TEST_COMPONENTS>>) override {}
+    void RemoveCurrentScene() override {}
+    void Close() override {}
 
     SoundManager sounds;
     ShaderManager shaders;
     SpriteManager sprites;
     EntityManager<TEST_COMPONENTS> entities;
+    SystemManager<TEST_COMPONENTS> systems;
 };
 
 void Check(bool condition, const char* message) {
@@ -96,37 +106,37 @@ void TestSceneTransitionsAndSingleAttack() {
     auto& input = entities.GetComponent<InputComponent>(player);
 
     SetKey(input, Key::Enter, true);
-    sceneSystem.Run(&engine);
+    sceneSystem.Run(&engine, &engine);
     Check(entities.GetComponent<SceneComponent>(session).mode == SceneMode::Playing,
           "Enter should start the game");
     SetKey(input, Key::Enter, false);
 
     SetKey(input, Key::Escape, true);
-    sceneSystem.Run(&engine);
+    sceneSystem.Run(&engine, &engine);
     Check(entities.GetComponent<SceneComponent>(session).mode == SceneMode::Paused,
           "Escape should pause the game");
     const auto pausedFrames = entities.GetComponent<Game::GameSessionComponent>(session).playFrames;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::GameSessionComponent>(session).playFrames == pausedFrames,
           "Gameplay timers should stop while paused");
 
     SetKey(input, Key::Escape, false);
-    sceneSystem.Run(&engine);
+    sceneSystem.Run(&engine, &engine);
     SetKey(input, Key::Escape, true);
-    sceneSystem.Run(&engine);
+    sceneSystem.Run(&engine, &engine);
     Check(entities.GetComponent<SceneComponent>(session).mode == SceneMode::Playing,
           "Escape should resume the game");
     SetKey(input, Key::Escape, false);
 
     SetKey(input, Key::A, true);
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::PlayerComponent>(player).facing == -1 &&
           entities.GetComponent<SpriteComponent>(player).flipHorizontal,
           "Moving left should flip the player sprite");
     SetKey(input, Key::A, false);
 
     SetKey(input, Key::F, true);
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(!entities.GetComponent<Game::PlayerComponent>(player).attacking,
           "Attacks should be ignored before powers are unlocked");
     Check(CountProjectiles(entities) == 0,
@@ -134,16 +144,16 @@ void TestSceneTransitionsAndSingleAttack() {
 
     SetKey(input, Key::F, false);
     entities.GetComponent<Game::PlayerComponent>(player).hasPowers = true;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     SetKey(input, Key::F, true);
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::PlayerComponent>(player).attacking,
           "A fresh F press should start the attack animation");
     Check(entities.GetComponent<Game::PlayerComponent>(player).attackCooldown == 30,
           "An attack should begin the half-second cooldown");
 
     entities.GetComponent<AnimationComponent>(player).currentFrame = 2;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(CountProjectiles(entities) == 1,
           "The projectile should spawn once on the selected attack frame");
     for (const Entity& entity : entities) {
@@ -156,7 +166,7 @@ void TestSceneTransitionsAndSingleAttack() {
               "The projectile should face and travel in Eleven's direction");
         break;
     }
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(CountProjectiles(entities) == 1,
           "Holding F must not spawn additional projectiles");
 }
@@ -192,7 +202,7 @@ void TestConfigurableEnemyHitCounts() {
         entities.AddComponent(projectile, LocationComponent{{500.0f, 500.0f}});
         entities.AddComponent(projectile, SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
         entities.AddComponent(projectile, Game::ProjectileComponent{1, 1, 90});
-        logic.Run(&engine);
+        logic.Run(&engine, &engine);
         Check(entities.IsValid(boss), "The boss should survive fewer than ten hits");
     }
     Check(entities.GetComponent<Game::EnemyComponent>(boss).health == 1,
@@ -202,11 +212,11 @@ void TestConfigurableEnemyHitCounts() {
     entities.AddComponent(lastProjectile, LocationComponent{{500.0f, 500.0f}});
     entities.AddComponent(lastProjectile, SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
     entities.AddComponent(lastProjectile, Game::ProjectileComponent{1, 1, 90});
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::EnemyComponent>(boss).dead,
           "The tenth hit should defeat the boss");
     for (int frame = 0; frame < 30; ++frame) {
-        logic.Run(&engine);
+        logic.Run(&engine, &engine);
     }
     Check(!entities.IsValid(boss), "A defeated boss should be removed after its effect window");
 
@@ -223,12 +233,12 @@ void TestConfigurableEnemyHitCounts() {
         entities.AddComponent(projectile,
                               SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
         entities.AddComponent(projectile, Game::ProjectileComponent{1, 1, 90});
-        logic.Run(&engine);
+        logic.Run(&engine, &engine);
     }
     Check(entities.GetComponent<Game::EnemyComponent>(normal).dead,
           "Two hits should defeat a normal enemy");
     for (int frame = 0; frame < 30; ++frame) {
-        logic.Run(&engine);
+        logic.Run(&engine, &engine);
     }
     Check(!entities.IsValid(normal),
           "A defeated normal enemy should be removed after its death animation");
@@ -262,7 +272,7 @@ void TestProjectilesStopAtWalls() {
     entities.AddComponent(projectile, Game::ProjectileComponent{1, 1, 90});
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(!entities.IsValid(projectile),
           "A telekinetic projectile should be destroyed by a solid wall");
 }
@@ -309,12 +319,12 @@ void TestOneWayPlatformsAndDropThrough() {
     entities.AddComponent(landing, landingCollision);
 
     InputSystem<TEST_COMPONENTS> inputSystem;
-    inputSystem.Run(&engine);
+    inputSystem.Run(&engine, &engine);
     Check(entities.GetComponent<InputComponent>(dropping).dropThroughFrames > 0,
           "Pressing Down while grounded should enable a brief drop-through");
 
     CollisionSystem<TEST_COMPONENTS> collisionSystem;
-    collisionSystem.Run(&engine);
+    collisionSystem.Run(&engine, &engine);
     Check(entities.GetComponent<LocationComponent>(dropping).loc.y == 90.0f,
           "Down should let the player pass through a one-way platform");
     Check(entities.GetComponent<LocationComponent>(ascending).loc.y == 90.0f,
@@ -353,12 +363,12 @@ void TestDashAvoidsContactDamage() {
     Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
     auto& input = entities.GetComponent<InputComponent>(player);
     input.lastDash = kDashIntervalFrames - kDashDurationFrames + 1;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::PlayerComponent>(player).health == 5,
           "An active dash should prevent enemy contact damage");
 
     input.lastDash = kDashIntervalFrames - kDashDurationFrames;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::PlayerComponent>(player).health == 4,
           "Enemy contact should damage the player after the dash ends");
 }
@@ -386,12 +396,12 @@ void TestVecnaChasesAndHitsHarder() {
     const auto boss = Game::CreateEnemy(
         entities, assets, balance, {700.0f, 0.0f}, 2, Game::kNoZone, true);
 
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<MovementComponent>(boss).velocity.x == -balance.bossSpeed,
           "Vecna should chase Eleven from farther away and faster than a Demogorgon");
 
     entities.GetComponent<LocationComponent>(boss).loc = {0.0f, 0.0f};
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(entities.GetComponent<Game::PlayerComponent>(player).health ==
               5 - balance.bossContactDamage,
           "Vecna should deal his configured contact damage");
@@ -432,7 +442,7 @@ void TestBossSpawnsAtPlayerFeet() {
     assets.projectileFrames.fill(1);
     assets.impactFrames.fill(1);
     Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
 
     EntityID boss = EntityManager<TEST_COMPONENTS>::kNullComponent;
     for (const auto& entity : entities) {
@@ -485,7 +495,7 @@ void TestEnemiesSpawnBetweenCombatGates() {
     entities.AddComponent(session, sessionData);
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
 
     Check(!entities.HasComponent<CollisionComponent>(leftGate) &&
               !entities.HasComponent<CollisionComponent>(rightGate),
@@ -531,8 +541,8 @@ void TestEnemiesSpawnBetweenCombatGates() {
                     projectile, Game::ProjectileComponent{1, 1, 90});
             }
         }
-        logic.Run(&engine);
-        logic.Run(&engine);
+        logic.Run(&engine, &engine);
+        logic.Run(&engine, &engine);
         const auto& currentZone =
             entities.GetComponent<Game::CombatZoneComponent>(zone);
         if (wave < 3) {
@@ -586,20 +596,20 @@ void TestEnemiesWaitForPowerPickup() {
     entities.AddComponent(session, sessionData);
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(CountEnemies(entities) == 0,
           "Neither the initial wave nor combat zones should spawn enemies before pickup");
     Check(!entities.GetComponent<Game::CombatZoneComponent>(zone).activated,
           "A zone should wait for the power pickup before activating");
 
     entities.GetComponent<Game::PlayerComponent>(player).hasPowers = true;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(CountEnemies(entities) == 0,
           "Enemies should not spawn while the Eggo box remains unconsumed");
     entities.RemoveEntity(powerCore);
     entities.GetComponent<Game::GameSessionComponent>(session).powerSnack =
         EntityManager<TEST_COMPONENTS>::kNullComponent;
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
     Check(CountEnemies(entities) == 3,
           "A combat zone should spawn its first three-enemy wave after powers unlock");
 }
@@ -661,7 +671,7 @@ void TestCollectiblesAndStoryGatedPortal() {
     entities.AddComponent(session, sessionData);
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
-    logic.Run(&engine);
+    logic.Run(&engine, &engine);
 
     const auto& playerState = entities.GetComponent<Game::PlayerComponent>(player);
     Check(playerState.hasPowers, "Walking into Eggos should unlock telekinetic powers");
@@ -687,10 +697,10 @@ void TestLoopingAndOneShotAnimations() {
     engine.entities.AddComponent(entity, animation);
 
     AnimationSystem<TEST_COMPONENTS> system;
-    system.Run(&engine);
+    system.Run(&engine, &engine);
     Check(engine.entities.GetComponent<AnimationComponent>(entity).currentFrame == 1,
           "Animation should advance to the next frame");
-    system.Run(&engine);
+    system.Run(&engine, &engine);
     Check(engine.entities.GetComponent<AnimationComponent>(entity).currentFrame == 0,
           "Looping animation should wrap to its first frame");
 
@@ -699,8 +709,8 @@ void TestLoopingAndOneShotAnimations() {
     oneShot.loop = false;
     oneShot.playing = true;
     oneShot.finished = false;
-    system.Run(&engine);
-    system.Run(&engine);
+    system.Run(&engine, &engine);
+    system.Run(&engine, &engine);
     Check(oneShot.finished && !oneShot.playing && oneShot.currentFrame == 1,
           "Non-looping animation should stop on its final frame");
 }

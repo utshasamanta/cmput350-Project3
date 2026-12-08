@@ -275,8 +275,9 @@ public:
         return name;
     }
 
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine) override {
-        auto& entities = engine->GetEntityManager();
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>*,
+                                 ECSEngine::SceneView<Components...>* sceneView) override {
+        auto& entities = sceneView->GetEntityManager();
         const auto sceneID = FindSceneEntity(entities);
         if (sceneID == ECSEngine::EntityManager<Components...>::kNullComponent) {
             return ECSEngine::kContinue;
@@ -330,8 +331,9 @@ public:
         return name;
     }
 
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine) override {
-        auto& entities = engine->GetEntityManager();
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>*,
+                                 ECSEngine::SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
         const auto sceneID = FindSceneEntity(entities);
         if (sceneID == ECSEngine::EntityManager<Components...>::kNullComponent ||
             !ECSEngine::IsGameplayActive<Components...>(entities)) {
@@ -345,10 +347,10 @@ public:
         ++session.playFrames;
         const float elapsedSeconds = static_cast<float>(session.playFrames) / 60.0f;
         if (mAssets.projectileShader != ECSEngine::kNoShader) {
-            engine->GetShaderManager().SetFloat(mAssets.projectileShader, "time", elapsedSeconds);
+            scene->GetShaderManager().SetFloat(mAssets.projectileShader, "time", elapsedSeconds);
         }
         if (mAssets.portalShader != ECSEngine::kNoShader) {
-            engine->GetShaderManager().SetFloat(mAssets.portalShader, "time", elapsedSeconds);
+            scene->GetShaderManager().SetFloat(mAssets.portalShader, "time", elapsedSeconds);
         }
 
         UpdatePlayer(entities, session);
@@ -360,7 +362,7 @@ public:
         UpdatePlayerDamage(entities, session.player);
         UpdateParticles(entities);
         UpdateSpores(entities, session.playFrames);
-        UpdatePortalAvailability(entities, session, engine->GetSoundManager());
+        UpdatePortalAvailability(entities, session, scene->GetSoundManager());
         UpdatePortalInteraction(entities, session);
         return ECSEngine::kContinue;
     }
@@ -952,13 +954,14 @@ public:
         return name;
     }
 
-    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>* engine) override {
-        auto& entities = engine->GetEntityManager();
+    ECSEngine::tSystemReturn Run(ECSEngine::EngineView<Components...>*,
+                                 ECSEngine::SceneView<Components...>* sceneView) override {
+        auto& entities = sceneView->GetEntityManager();
         const auto sceneID = FindSceneEntity(entities);
         if (sceneID == ECSEngine::EntityManager<Components...>::kNullComponent) {
             return ECSEngine::kContinue;
         }
-        auto window = engine->GetWindowManager().GetWindow();
+        auto window = sceneView->GetWindowManager().GetWindow();
         const auto size = window->getSize();
         const auto& scene = entities.template GetComponent<ECSEngine::SceneComponent>(sceneID);
         const auto& session =

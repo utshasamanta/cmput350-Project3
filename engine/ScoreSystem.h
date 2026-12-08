@@ -16,8 +16,8 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
-        auto& entities = engine->GetEntityManager();
+    tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
         for (const auto& entity : entities) {
             const auto id = entity.GetID();
             if (!entities.template HasComponent<ScoreComponent>(id)) {

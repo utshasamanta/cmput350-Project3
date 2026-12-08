@@ -25,13 +25,13 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
-        auto& entities = engine->GetEntityManager();
+    tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
+        auto& entities = scene->GetEntityManager();
         if (!IsGameplayActive<Components...>(entities)) {
             return kContinue;
         }
 
-        CollectStars(entities, engine->GetSoundManager());
+        CollectStars(entities, scene->GetSoundManager());
         ResolveStarCollisions(entities);
 
         for (const Entity& dynamicEntity : entities) {
@@ -181,11 +181,11 @@ public:
                     (!wasOnRightWall && dynamicCollision.onRightWall);
 
                 if (landed && startingVelocity.y > 2.0f) {
-                    engine->GetSoundManager().GetSound("land").play();
+                    scene->GetSoundManager().GetSound("land").play();
                 }
 
                 if (touchedWall && startingVelocity.y > 0.0f) {
-                    engine->GetSoundManager().GetSound("wall").play();
+                    scene->GetSoundManager().GetSound("wall").play();
                 }
 
                 if (landed || touchedWall || dynamicCollision.onCeiling) {

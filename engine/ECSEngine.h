@@ -13,11 +13,8 @@
 #include "LocationComponent.h"
 #include "MathUtil.h"
 #include "ScoreComponent.h"
-#include "ShaderManager.h"
-#include "SoundManager.h"
 #include "SpawnComponent.h"
 #include "SpriteComponent.h"
-#include "SpriteManager.h"
 #include "SystemManager.h"
 #include "WindowManager.h"
 #include <SFML/Graphics.hpp>
@@ -72,7 +69,6 @@ public:
 
 private:
     bool ProcessEvents();
-    void DebugDraw();
 
     void ApplySceneChanges() {
         if (mPopRequested) {
@@ -90,22 +86,15 @@ private:
 
     std::vector<std::shared_ptr<SceneView<Components...>>> mScenes;
     std::vector<std::shared_ptr<SceneView<Components...>>> mNewScenes;
-    SpriteManager mSpriteManager;
-    SoundManager mSoundManager;
-    ShaderManager mShaderManager;
     WindowManager mWindowManager;
 
     bool mPopRequested = false;
-
-    // For debugging - pause and step the engine
-    bool running, step;
-    int debug;
 };
 
 template <typename... Components>
 ECSEngine<Components...>::ECSEngine(unsigned int width, unsigned int height,
                                     const std::string& name)
-    : mWindowManager(width, height, name), running(false), step(false), debug(0) {}
+    : mWindowManager(width, height, name) {}
 
 template <typename... Components>
 ECSEngine<Components...>::~ECSEngine() {}
@@ -116,24 +105,16 @@ void ECSEngine<Components...>::Run() {
 
     ApplySceneChanges();
 
-    while (window->isOpen()) {
+    while (window->isOpen() && !mScenes.empty()) {
         if (!ProcessEvents()) {
             break;
         }
 
         window->clear(sf::Color::Black);
 
-        if (!mSystemManager.Run(this)) {
-            break;
-        }
-
-        if (debug != 0) {
-            DebugDraw();
-        }
-
         const auto currentScene = mScenes.back();
-
         const tSceneReturn result = currentScene->Run(this);
+
         if (result == kSceneDone) {
             mPopRequested = true;
         }
@@ -147,30 +128,36 @@ template <typename... Components>
 bool ECSEngine<Components...>::ProcessEvents() {
     auto window = mWindowManager.GetWindow();
 
+    if (mScenes.empty()) {
+        return window->isOpen();
+    }
+
+    auto& entities = mScenes.back()->GetEntityManager();
+
     // Before processing new events, preserve the keyboard state from the previous frame.
-    for (const Entity& entity : mEntityManager) {
+    for (const Entity& entity : entities) {
         const EntityID eid = entity.GetID();
 
-        if (!mEntityManager.IsValid(eid) || !mEntityManager.template HasComponent<InputComponent>(eid)) {
+        if (!entities.IsValid(eid) || !entities.template HasComponent<InputComponent>(eid)) {
             continue;
         }
 
-        auto& input = mEntityManager.template GetComponent<InputComponent>(eid);
+        auto& input = entities.template GetComponent<InputComponent>(eid);
         input.lastKeydown = input.keydown;
     }
 
     // helper used by both KeyPressed and KeyReleased
-    const auto setKeyState = [this](sf::Keyboard::Scancode scancode, bool isPressed) {
+    const auto setKeyState = [&entities](sf::Keyboard::Scancode scancode, bool isPressed) {
         const size_t keyIndex = static_cast<size_t>(scancode);
 
-        for (const Entity& entity : mEntityManager) {
+        for (const Entity& entity : entities) {
             const EntityID eid = entity.GetID();
 
-            if (!mEntityManager.IsValid(eid) || !mEntityManager.template HasComponent<InputComponent>(eid)) {
+            if (!entities.IsValid(eid) || !entities.template HasComponent<InputComponent>(eid)) {
                 continue;
             }
 
-            auto& input = mEntityManager.template GetComponent<InputComponent>(eid);
+            auto& input = entities.template GetComponent<InputComponent>(eid);
 
             if (keyIndex < input.keydown.size()) {
                 input.keydown.set(keyIndex, isPressed);
@@ -190,12 +177,12 @@ bool ECSEngine<Components...>::ProcessEvents() {
             bool wasDown = false;
 
             // Ignore repeated KeyPressed events while a key is held.
-            for (const Entity& entity : mEntityManager) {
+            for (const Entity& entity : entities) {
                 const EntityID eid = entity.GetID();
 
-                if (mEntityManager.IsValid(eid) &&
-                    mEntityManager.template HasComponent<InputComponent>(eid)) {
-                    const auto& input = mEntityManager.template GetComponent<InputComponent>(eid);
+                if (entities.IsValid(eid) &&
+                    entities.template HasComponent<InputComponent>(eid)) {
+                    const auto& input = entities.template GetComponent<InputComponent>(eid);
                     wasDown = keyIndex < input.keydown.size() && input.keydown[keyIndex];
                     break;
                 }
@@ -203,35 +190,31 @@ bool ECSEngine<Components...>::ProcessEvents() {
 
             setKeyState(keyPressed->scancode, true);
 
-            if (!wasDown && keyPressed->scancode == sf::Keyboard::Scancode::F1) {
-                debug = debug == 0 ? 1 : 0;
-            }
-
             if (!wasDown && keyPressed->scancode == sf::Keyboard::Scancode::R) {
-                for (const Entity& entity : mEntityManager) {
+                for (const Entity& entity : entities) {
                     const EntityID eid = entity.GetID();
 
-                    if (!mEntityManager.IsValid(eid) ||
-                        !mEntityManager.template HasComponent<RespawnComponent>(eid) ||
-                        !mEntityManager.template HasComponent<LocationComponent>(eid)) {
+                    if (!entities.IsValid(eid) ||
+                        !entities.template HasComponent<RespawnComponent>(eid) ||
+                        !entities.template HasComponent<LocationComponent>(eid)) {
                         continue;
                     }
 
                     const auto& respawn =
-                        mEntityManager.template GetComponent<RespawnComponent>(eid);
+                        entities.template GetComponent<RespawnComponent>(eid);
                     auto& location =
-                        mEntityManager.template GetComponent<LocationComponent>(eid);
+                        entities.template GetComponent<LocationComponent>(eid);
                     location.loc = respawn.loc;
 
-                    if (mEntityManager.template HasComponent<MovementComponent>(eid)) {
+                    if (entities.template HasComponent<MovementComponent>(eid)) {
                         auto& movement =
-                            mEntityManager.template GetComponent<MovementComponent>(eid);
+                            entities.template GetComponent<MovementComponent>(eid);
                         movement.velocity = {0.0f, 0.0f};
                     }
 
-                    if (mEntityManager.template HasComponent<CollisionComponent>(eid)) {
+                    if (entities.template HasComponent<CollisionComponent>(eid)) {
                         auto& collision =
-                            mEntityManager.template GetComponent<CollisionComponent>(eid);
+                            entities.template GetComponent<CollisionComponent>(eid);
                         collision.onGround = false;
                         collision.onCeiling = false;
                         collision.onLeftWall = false;
@@ -252,38 +235,6 @@ bool ECSEngine<Components...>::ProcessEvents() {
         }
     }
     return true;
-}
-
-template <typename... Components>
-void ECSEngine<Components...>::DebugDraw() {
-    for (const Entity& entity : mEntityManager) {
-        const EntityID eid = entity.GetID();
-
-        if (!mEntityManager.IsValid(eid) ||
-            !mEntityManager.template HasComponent<LocationComponent>(eid) ||
-            !mEntityManager.template HasComponent<CollisionComponent>(eid)) {
-            continue;
-        }
-
-        const auto& location = mEntityManager.template GetComponent<LocationComponent>(eid);
-        const auto& collision = mEntityManager.template GetComponent<CollisionComponent>(eid);
-        const Rect worldBox = {
-            {
-                location.loc.x + collision.collisionBox.topLeft.x,
-                location.loc.y + collision.collisionBox.topLeft.y
-            },
-            collision.collisionBox.width,
-            collision.collisionBox.height
-        };
-
-        if (collision.doesDamage) {
-            mWindowManager.DebugFrameRect(worldBox, 255, 0, 255);
-        } else if (collision.staticEntity) {
-            mWindowManager.DebugFrameRect(worldBox, 255, 0, 0);
-        } else {
-            mWindowManager.DebugFrameRect(worldBox, 0, 255, 0);
-        }
-    }
 }
 
 }  // namespace ECSEngine
