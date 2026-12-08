@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include <utility>
 
 #include "CameraComponent.h"
 #include "CollisionComponent.h"
 #include "EntityManager.h"
+#include "InputComponent.h"
 #include "LocationComponent.h"
 #include "ScoreComponent.h"
 #include "SceneComponent.h"
@@ -93,6 +95,21 @@ public:
                 Rect dynamicBox = MakeWorldBox(dynamicLocation, dynamicCollision);
 
                 const Rect staticBox = MakeWorldBox(staticLocation, staticCollision);
+
+                if (staticCollision.oneWay) {
+                    const float previousBottom = dynamicCollision.previousCollisionBox.topLeft.y +
+                                                 dynamicCollision.previousCollisionBox.height;
+                    bool droppingThrough = false;
+                    if constexpr ((std::is_same_v<InputComponent, Components> || ...)) {
+                        droppingThrough =
+                            entities.template HasComponent<InputComponent>(dynamicID) &&
+                            entities.template GetComponent<InputComponent>(dynamicID)
+                                    .dropThroughFrames > 0;
+                    }
+                    if (droppingThrough || previousBottom > staticBox.topLeft.y) {
+                        continue;
+                    }
+                }
 
                 if (!Overlaps(dynamicBox, staticBox)) {
                     continue;

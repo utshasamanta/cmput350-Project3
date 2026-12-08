@@ -14,8 +14,8 @@
 
 namespace Game {
 
-inline constexpr int kNormalEnemyHitsToDefeat = 2;
-inline constexpr int kBossHitsToDefeat = 10;
+inline constexpr int kNormalEnemyHitsToDefeat = 3;
+inline constexpr int kBossHitsToDefeat = 20;
 inline constexpr int kAttackCooldownFrames = 30;
 inline constexpr int kProjectileLifetimeFrames = 90;
 inline constexpr int kAnimationTicksPerFrame = 5;
@@ -77,6 +77,8 @@ struct CombatZoneComponent {
     bool activated{false};
     bool cleared{false};
     bool bossZone{false};
+    int currentWave{0};
+    int totalWaves{0};
 };
 
 struct PortalComponent {
@@ -137,8 +139,10 @@ struct GameBalance {
     int bossHits{kBossHitsToDefeat};
     int attackCooldownFrames{kAttackCooldownFrames};
     int projectileLifetimeFrames{kProjectileLifetimeFrames};
-    float normalEnemySpeed{1.35f};
-    float bossSpeed{2.6f};
+    int normalEnemiesPerWave{3};
+    int normalWavesPerZone{3};
+    float normalEnemySpeed{1.8f};
+    float bossSpeed{2.9f};
     float normalEnemyPursuitRange{560.0f};
     float bossPursuitRange{900.0f};
     int bossContactDamage{2};

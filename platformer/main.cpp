@@ -53,7 +53,8 @@ struct TileDefinition {
     ECSEngine::Rect collisionBounds;
 };
 
-void LoadMap(Engine& engine, const std::string& path, const std::string& file) {
+void LoadMap(Engine& engine, const std::string& path, const std::string& file,
+             ECSEngine::SpriteID platformSprite) {
     std::ifstream input(path + file);
 
     if (!input) {
@@ -137,6 +138,49 @@ void LoadMap(Engine& engine, const std::string& path, const std::string& file) {
 
         for (std::size_t column = 0; column < mapWidth; ++column) {
             const char symbol = column < line.size() ? line[column] : '.';
+            if (dictionaryType == 2 && symbol == '=') {
+                const std::size_t startColumn = column;
+                std::size_t endColumn = column;
+                while (endColumn + 1 < mapWidth && endColumn + 1 < line.size() &&
+                       line[endColumn + 1] == '=') {
+                    ++endColumn;
+                }
+
+                const float x = originX + static_cast<float>(startColumn) * tileWidth;
+                const float y = originY + static_cast<float>(row) * tileHeight;
+                const float width =
+                    static_cast<float>(endColumn - startColumn + 1) * tileWidth;
+                constexpr float surfaceOffset = 32.0f;
+
+                const auto platform = entities.CreateEntity("floating-platform-art");
+                entities.AddComponent(platform, ECSEngine::LocationComponent{
+                    {x, y - surfaceOffset}});
+                ECSEngine::SpriteComponent platformSpriteComponent{
+                    platformSprite, {{0.0f, 0.0f}, width, width / 2.0f}, true};
+                platformSpriteComponent.layer = 1;
+                entities.AddComponent(platform, platformSpriteComponent);
+
+                for (std::size_t platformColumn = startColumn;
+                     platformColumn <= endColumn; ++platformColumn) {
+                    const float tileX =
+                        originX + static_cast<float>(platformColumn) * tileWidth;
+                    const auto platformTile =
+                        entities.CreateEntity("floating-platform-collision");
+                    entities.AddComponent(platformTile,
+                                          ECSEngine::LocationComponent{{tileX, y}});
+                    ECSEngine::CollisionComponent collision{};
+                    collision.staticEntity = true;
+                    collision.oneWay = true;
+                    collision.collisionBox = {{0.0f, 0.0f}, tileWidth, 8.0f};
+                    collision.previousCollisionBox = {
+                        {tileX, y}, tileWidth, collision.collisionBox.height};
+                    entities.AddComponent(platformTile, collision);
+                }
+
+                column = endColumn;
+                continue;
+            }
+
             const auto tileIterator = tiles.find(symbol);
 
             // '.' and other undefined symbols are empty.
@@ -318,21 +362,6 @@ void CreateParallaxLayers(ECSEngine::EntityManager<COMPONENTS>& entities,
 
 void CreateEnvironmentArt(ECSEngine::EntityManager<COMPONENTS>& entities,
                           const Game::GameAssets& assets) {
-    for (const float x : {640.0f, 1280.0f}) {
-        const auto id = entities.CreateEntity("custom-platform");
-        entities.AddComponent(id, ECSEngine::LocationComponent{{x, 534.0f}});
-        ECSEngine::SpriteComponent sprite{
-            assets.platformSprite, {{0.0f, 0.0f}, 640.0f, 320.0f}, true};
-        sprite.layer = 1;
-        entities.AddComponent(id, sprite);
-    }
-    const auto lowerPlatform = entities.CreateEntity("custom-platform");
-    entities.AddComponent(lowerPlatform, ECSEngine::LocationComponent{{960.0f, 620.0f}});
-    ECSEngine::SpriteComponent lowerSprite{
-        assets.platformSprite, {{0.0f, 0.0f}, 512.0f, 256.0f}, true};
-    lowerSprite.layer = 1;
-    entities.AddComponent(lowerPlatform, lowerSprite);
-
     const std::array<ECSEngine::Point2D, 5> vinePositions{{
         {180.0f, 380.0f}, {420.0f, 500.0f}, {1850.0f, 355.0f},
         {2510.0f, 420.0f}, {3400.0f, 340.0f}}};
@@ -417,9 +446,9 @@ int main(int argc, char* argv[]) {
     sounds.GetSound("backgroundMusic").setVolume(20.f);
     sounds.GetSound("backgroundMusic").play();
 
-    // Load the custom environment map; the sky map used the professor's art.
-    LoadMap(engine, gResourcePath, "world.map");
     auto assets = RegisterGameAssets(engine);
+    // Load the custom environment map; the sky map used the professor's art.
+    LoadMap(engine, gResourcePath, "world.map", assets.platformSprite);
     engine.GetSpriteManager().Finalize();
 
     auto& entityManager = engine.GetEntityManager();
@@ -461,11 +490,11 @@ int main(int argc, char* argv[]) {
         entityManager, "eggo-box", assets.powerCoreSprite,
         Game::CollectibleKind::PowerCore, {930.0f, 568.0f}, 0.3f);
     CreateCollectible(entityManager, "walkie-talkie", assets.walkieTalkieSprite,
-                      Game::CollectibleKind::WalkieTalkie, {2220.0f, 568.0f}, 1.8f);
+                      Game::CollectibleKind::WalkieTalkie, {2260.0f, 449.0f}, 1.8f);
     CreateCollectible(entityManager, "first-aid-kit", assets.firstAidSprite,
-                      Game::CollectibleKind::FirstAid, {1430.0f, 568.0f}, 3.2f);
+                      Game::CollectibleKind::FirstAid, {1500.0f, 385.0f}, 3.2f);
     CreateCollectible(entityManager, "compass", assets.compassSprite,
-                      Game::CollectibleKind::Compass, {2580.0f, 568.0f}, 4.1f);
+                      Game::CollectibleKind::Compass, {2580.0f, 385.0f}, 4.1f);
 
     CreateCombatZone(entityManager, assets.gateSprite, 0, 1200.0f, 1700.0f, false);
     CreateCombatZone(entityManager, assets.gateSprite, 1, 1950.0f, 2450.0f, false);

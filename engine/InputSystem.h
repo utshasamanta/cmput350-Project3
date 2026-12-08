@@ -59,6 +59,13 @@ public:
             const bool dash = input.keydown[Key::C];
             const bool previousDash = input.lastKeydown[Key::C];
 
+            if (input.dropThroughFrames > 0) {
+                --input.dropThroughFrames;
+            }
+            if (down && !input.lastKeydown[Key::Down] && collision.onGround) {
+                input.dropThroughFrames = 12;
+            }
+
             // Keep wall contact for a few frames after moving away.
             if (collision.onLeftWall) {
                 input.wallJumpFrames = kWallJumpGraceFrames;

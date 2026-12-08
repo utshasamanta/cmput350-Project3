@@ -2,9 +2,11 @@
 #include <vector>
 
 #include "AnimationSystem.h"
+#include "CollisionSystem.h"
 #include "ECSEngine.h"
 #include "GameComponents.h"
 #include "GameSystems.h"
+#include "InputSystem.h"
 #include <SFML/Window/Context.hpp>
 
 using namespace ECSEngine;
@@ -232,6 +234,96 @@ void TestConfigurableEnemyHitCounts() {
           "A defeated normal enemy should be removed after its death animation");
 }
 
+void TestProjectilesStopAtWalls() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    entities.AddComponent(player, AnimationComponent{});
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
+
+    const auto wall = entities.CreateEntity("wall");
+    entities.AddComponent(wall, LocationComponent{{100.0f, 100.0f}});
+    CollisionComponent wallCollision{};
+    wallCollision.staticEntity = true;
+    wallCollision.collisionBox = {{0.0f, 0.0f}, 64.0f, 64.0f};
+    entities.AddComponent(wall, wallCollision);
+
+    const auto projectile = entities.CreateEntity("projectile");
+    entities.AddComponent(projectile, LocationComponent{{110.0f, 110.0f}});
+    entities.AddComponent(
+        projectile, SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
+    entities.AddComponent(projectile, Game::ProjectileComponent{1, 1, 90});
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
+    logic.Run(&engine);
+    Check(!entities.IsValid(projectile),
+          "A telekinetic projectile should be destroyed by a solid wall");
+}
+
+void TestOneWayPlatformsAndDropThrough() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+
+    const auto platform = entities.CreateEntity("floating-platform");
+    entities.AddComponent(platform, LocationComponent{{0.0f, 100.0f}});
+    CollisionComponent platformCollision{};
+    platformCollision.staticEntity = true;
+    platformCollision.oneWay = true;
+    platformCollision.collisionBox = {{0.0f, 0.0f}, 200.0f, 8.0f};
+    entities.AddComponent(platform, platformCollision);
+
+    const auto dropping = entities.CreateEntity("dropping-player");
+    entities.AddComponent(dropping, LocationComponent{{10.0f, 90.0f}});
+    entities.AddComponent(dropping, MovementComponent{{0.0f, 3.0f}});
+    CollisionComponent droppingCollision{};
+    droppingCollision.collisionBox = {{0.0f, 0.0f}, 20.0f, 20.0f};
+    droppingCollision.previousCollisionBox = {{10.0f, 80.0f}, 20.0f, 20.0f};
+    droppingCollision.onGround = true;
+    entities.AddComponent(dropping, droppingCollision);
+    entities.AddComponent(dropping, InputComponent{dropping});
+    entities.GetComponent<InputComponent>(dropping).keydown[Key::Down] = true;
+
+    const auto ascending = entities.CreateEntity("ascending-body");
+    entities.AddComponent(ascending, LocationComponent{{40.0f, 90.0f}});
+    entities.AddComponent(ascending, MovementComponent{{0.0f, -5.0f}});
+    CollisionComponent ascendingCollision{};
+    ascendingCollision.collisionBox = {{0.0f, 0.0f}, 20.0f, 20.0f};
+    ascendingCollision.previousCollisionBox = {{40.0f, 110.0f}, 20.0f, 20.0f};
+    entities.AddComponent(ascending, ascendingCollision);
+
+    const auto landing = entities.CreateEntity("landing-body");
+    entities.AddComponent(landing, LocationComponent{{70.0f, 90.0f}});
+    entities.AddComponent(landing, MovementComponent{{0.0f, 5.0f}});
+    CollisionComponent landingCollision{};
+    landingCollision.collisionBox = {{0.0f, 0.0f}, 20.0f, 20.0f};
+    landingCollision.previousCollisionBox = {{70.0f, 70.0f}, 20.0f, 20.0f};
+    entities.AddComponent(landing, landingCollision);
+
+    InputSystem<TEST_COMPONENTS> inputSystem;
+    inputSystem.Run(&engine);
+    Check(entities.GetComponent<InputComponent>(dropping).dropThroughFrames > 0,
+          "Pressing Down while grounded should enable a brief drop-through");
+
+    CollisionSystem<TEST_COMPONENTS> collisionSystem;
+    collisionSystem.Run(&engine);
+    Check(entities.GetComponent<LocationComponent>(dropping).loc.y == 90.0f,
+          "Down should let the player pass through a one-way platform");
+    Check(entities.GetComponent<LocationComponent>(ascending).loc.y == 90.0f,
+          "One-way platforms should not block upward jumps from below");
+    Check(entities.GetComponent<LocationComponent>(landing).loc.y == 80.0f &&
+              entities.GetComponent<CollisionComponent>(landing).onGround,
+          "One-way platforms should support the player when landing from above");
+}
+
 void TestDashAvoidsContactDamage() {
     TestEngine engine;
     auto& entities = engine.entities;
@@ -336,7 +428,10 @@ void TestBossSpawnsAtPlayerFeet() {
     sessionData.powerSnack = EntityManager<TEST_COMPONENTS>::kNullComponent;
     entities.AddComponent(session, sessionData);
 
-    Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
+    Game::GameAssets assets;
+    assets.projectileFrames.fill(1);
+    assets.impactFrames.fill(1);
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
     logic.Run(&engine);
 
     EntityID boss = EntityManager<TEST_COMPONENTS>::kNullComponent;
@@ -353,6 +448,102 @@ void TestBossSpawnsAtPlayerFeet() {
     const auto bossBox = Game::GetWorldBox(entities, boss);
     Check(bossBox.topLeft.y + bossBox.height == playerBox.topLeft.y + playerBox.height,
           "Vecna should spawn with his feet on the player's floor instead of inside it");
+}
+
+void TestEnemiesSpawnBetweenCombatGates() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{150.0f, 520.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{1, 5, 0, 0, 0, true});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+    entities.AddComponent(player, playerCollision);
+
+    constexpr float zoneStart = 100.0f;
+    constexpr float zoneEnd = 600.0f;
+    const auto leftGate = entities.CreateEntity("left-gate");
+    const auto rightGate = entities.CreateEntity("right-gate");
+    entities.AddComponent(leftGate, LocationComponent{{zoneStart - 32.0f, 576.0f}});
+    entities.AddComponent(rightGate, LocationComponent{{zoneEnd - 32.0f, 576.0f}});
+    for (const auto gate : {leftGate, rightGate}) {
+        entities.AddComponent(gate, SpriteComponent{});
+        entities.AddComponent(gate, Game::GateComponent{});
+    }
+
+    const auto zone = entities.CreateEntity("combat-zone");
+    entities.AddComponent(zone, Game::CombatZoneComponent{
+        zoneStart, zoneEnd, leftGate, rightGate, 0, 0, false, false, false});
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    Game::GameSessionComponent sessionData{};
+    sessionData.player = player;
+    sessionData.powerSnack = EntityManager<TEST_COMPONENTS>::kNullComponent;
+    entities.AddComponent(session, sessionData);
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
+    logic.Run(&engine);
+
+    Check(!entities.HasComponent<CollisionComponent>(leftGate) &&
+              !entities.HasComponent<CollisionComponent>(rightGate),
+          "Combat gates should not create invisible movement barriers");
+
+    int enemyCount = 0;
+    for (const auto& entity : entities) {
+        const auto id = entity.GetID();
+        if (!entities.IsValid(id) || !entities.HasComponent<Game::EnemyComponent>(id)) {
+            continue;
+        }
+        ++enemyCount;
+        const auto enemyBox = Game::GetWorldBox(entities, id);
+        Check(enemyBox.topLeft.x >= zoneStart &&
+                  enemyBox.topLeft.x + enemyBox.width <= zoneEnd,
+              "Enemies must remain inside the gates so projectiles can reach them");
+    }
+    Check(enemyCount == 3, "A standard combat wave should spawn three enemies");
+    const auto& initialZone = entities.GetComponent<Game::CombatZoneComponent>(zone);
+    Check(initialZone.currentWave == 1 && initialZone.totalWaves == 3,
+          "A standard combat zone should begin its three-wave encounter");
+
+    for (int wave = 1; wave <= 3; ++wave) {
+        std::vector<EntityID> livingEnemies;
+        for (const Entity& entity : entities) {
+            const auto id = entity.GetID();
+            if (entities.IsValid(id) && entities.HasComponent<Game::EnemyComponent>(id) &&
+                !entities.GetComponent<Game::EnemyComponent>(id).dead) {
+                livingEnemies.push_back(id);
+            }
+        }
+        Check(livingEnemies.size() == 3,
+              "Each standard wave should contain three active enemies");
+        for (const auto enemy : livingEnemies) {
+            const auto enemyBox = Game::GetWorldBox(entities, enemy);
+            const int hitsNeeded = entities.GetComponent<Game::EnemyComponent>(enemy).health;
+            for (int hit = 0; hit < hitsNeeded; ++hit) {
+                const auto projectile = entities.CreateEntity("test-projectile");
+                entities.AddComponent(projectile, LocationComponent{enemyBox.topLeft});
+                entities.AddComponent(
+                    projectile, SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
+                entities.AddComponent(
+                    projectile, Game::ProjectileComponent{1, 1, 90});
+            }
+        }
+        logic.Run(&engine);
+        logic.Run(&engine);
+        const auto& currentZone =
+            entities.GetComponent<Game::CombatZoneComponent>(zone);
+        if (wave < 3) {
+            Check(currentZone.currentWave == wave + 1 &&
+                      currentZone.remainingEnemies == 3 && !currentZone.cleared,
+                  "Defeating a wave should spawn the next wave before clearing the zone");
+        } else {
+            Check(currentZone.cleared,
+                  "A standard combat zone should clear only after its final wave");
+        }
+    }
 }
 
 void TestEnemiesWaitForPowerPickup() {
@@ -409,8 +600,8 @@ void TestEnemiesWaitForPowerPickup() {
     entities.GetComponent<Game::GameSessionComponent>(session).powerSnack =
         EntityManager<TEST_COMPONENTS>::kNullComponent;
     logic.Run(&engine);
-    Check(CountEnemies(entities) == 2,
-          "A combat zone should spawn enemies after the player unlocks powers");
+    Check(CountEnemies(entities) == 3,
+          "A combat zone should spawn its first three-enemy wave after powers unlock");
 }
 
 void TestCollectiblesAndStoryGatedPortal() {
@@ -619,9 +810,12 @@ void TestShaderFilesLoad() {
 int main() {
     TestSceneTransitionsAndSingleAttack();
     TestConfigurableEnemyHitCounts();
+    TestProjectilesStopAtWalls();
+    TestOneWayPlatformsAndDropThrough();
     TestDashAvoidsContactDamage();
     TestVecnaChasesAndHitsHarder();
     TestBossSpawnsAtPlayerFeet();
+    TestEnemiesSpawnBetweenCombatGates();
     TestEnemiesWaitForPowerPickup();
     TestCollectiblesAndStoryGatedPortal();
     TestLoopingAndOneShotAnimations();
