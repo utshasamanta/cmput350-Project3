@@ -16,7 +16,7 @@ public:
         return name;
     }
 
-    tSystemReturn Run(EngineView<Components...>* engine) override {
+    tSystemReturn Run(EngineView<Components...>* engine, SceneView<Components...>* scene) override {
         auto& entities = engine->GetEntityManager();
         for (const auto& entity : entities) {
             const auto id = entity.GetID();

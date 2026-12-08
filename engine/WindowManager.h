@@ -1,6 +1,7 @@
 #pragma once
 
-#include <unordered_map>
+#include <memory>
+#include <string>
 
 #include "MathUtil.h"
 #include <SFML/Graphics.hpp>
@@ -10,6 +11,7 @@ namespace ECSEngine {
 
 class WindowManager {
 public:
+    explicit WindowManager(std::shared_ptr<sf::RenderWindow> window);
     WindowManager(unsigned int width, unsigned int height, const std::string& title);
     ~WindowManager() = default;
     std::shared_ptr<sf::RenderWindow> GetWindow() const;
@@ -22,7 +24,8 @@ public:
     Point2D GetWorldCenter() const;
     float GetWorldScale() const;
 
-    // Convert distances using scale only; points also include the camera translation.
+    // Scalar conversions apply scale only. Point and rectangle conversions
+    // also account for the camera translation.
     float WindowToWorld(float x) const;
     float WorldToWindow(float x) const;
     Rect WindowToWorld(const Rect& rect) const;

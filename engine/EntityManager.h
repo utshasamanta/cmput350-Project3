@@ -20,6 +20,8 @@ class EntityManager {
 public:
     static constexpr size_t kNullComponent = std::numeric_limits<size_t>::max();
 
+    // Entity IDs remain stable for the lifetime of this manager. Removed IDs
+    // are not reused, which keeps references between components predictable.
     [[nodiscard]] EntityID CreateEntity(const std::string& name) {
         const EntityID id = mEntities.size();
 
@@ -61,42 +63,38 @@ public:
         }
 
         auto& storage = GetComponentStorage<T>();
+        size_t storageIndex;
 
         if (storage.mFreeList.empty()) {
             storage.mStorage.push_back(std::move(component));
             storage.mValid.push_back(true);
-            mComponentIndices[entity][componentIndex] = storage.mStorage.size() - 1;
+            storageIndex = storage.mStorage.size() - 1;
         } else {
-            size_t freeIndex = storage.mFreeList.back();
+            storageIndex = storage.mFreeList.back();
             storage.mFreeList.pop_back();
-            storage.mStorage[freeIndex] = std::move(component);
-            storage.mValid[freeIndex] = true;
-            mComponentIndices[entity][componentIndex] = freeIndex;
+            storage.mStorage[storageIndex] = std::move(component);
+            storage.mValid[storageIndex] = true;
         }
+
+        mComponentIndices[entity][componentIndex] = storageIndex;
     }
 
     template <typename T>
     void RemoveComponent(EntityID entity) {
-        if (!IsValid(entity)) {
+        if (!IsValid(entity) || !HasComponent<T>(entity)) {
             return;
         }
 
-        if (!HasComponent<T>(entity)) {
-            return;
-        }
+        constexpr size_t componentIndex = GetComponentIndex<T>();
+        static_assert(componentIndex != kNullComponent,
+                      "Component type is not registered with this EntityManager");
 
-        const size_t componentIndex = GetComponentIndex<T>();
-        if (componentIndex == kNullComponent) {
-            std::cerr << "Error: Component type not found for entity " << entity << std::endl;
-            return;
-        }
-
-        size_t componentStorageIndex = mComponentIndices[entity][componentIndex];
-
+        const size_t storageIndex = mComponentIndices[entity][componentIndex];
         mComponentIndices[entity][componentIndex] = kNullComponent;
+
         auto& storage = GetComponentStorage<T>();
-        storage.mValid[componentStorageIndex] = false;
-        storage.mFreeList.push_back(componentStorageIndex);
+        storage.mValid[storageIndex] = false;
+        storage.mFreeList.push_back(storageIndex);
     }
 
     template <typename T>
@@ -106,29 +104,23 @@ public:
         }
 
         constexpr size_t componentIndex = GetComponentIndex<T>();
-        if (componentIndex == kNullComponent) {
-            std::cerr << "Error: Component type not found for entity " << entity << std::endl;
-            return false;  // Component type not found
-        }
-
+        static_assert(componentIndex != kNullComponent,
+                      "Component type is not registered with this EntityManager");
         return mComponentIndices[entity][componentIndex] != kNullComponent;
     }
 
     template <typename T>
     T& GetComponent(EntityID entity) {
         if (!IsValid(entity)) {
-            throw std::runtime_error("Invalid entity ID");
+            throw std::out_of_range("Invalid entity ID");
         }
-
         if (!HasComponent<T>(entity)) {
-            throw std::runtime_error("Entity does not have that component type");
+            throw std::runtime_error("Entity does not have the requested component");
         }
 
-        size_t componentIndex = GetComponentIndex<T>();
-        size_t componentStorageIndex = mComponentIndices[entity][componentIndex];
-
-        auto& storage = GetComponentStorage<T>();
-        return storage.mStorage[componentStorageIndex];
+        constexpr size_t componentIndex = GetComponentIndex<T>();
+        const size_t storageIndex = mComponentIndices[entity][componentIndex];
+        return GetComponentStorage<T>().mStorage[storageIndex];
     }
 
     template <typename T>
@@ -140,31 +132,32 @@ public:
         return entity < mEntities.size() && mEntityValid[entity];
     }
 
-    using tEntity = std::vector<Entity>;
-    using const_iterator = tEntity::const_iterator;
+    using EntityContainer = std::vector<Entity>;
+    using const_iterator = EntityContainer::const_iterator;
+
     const_iterator cbegin() const { return mEntities.cbegin(); }
     const_iterator cend() const { return mEntities.cend(); }
-    const_iterator begin() { return mEntities.begin(); }
-    const_iterator end() { return mEntities.end(); }
+    const_iterator begin() const { return mEntities.cbegin(); }
+    const_iterator end() const { return mEntities.cend(); }
 
 private:
     template <typename T>
     static constexpr size_t GetComponentIndex() {
         constexpr bool matches[] = {std::is_same_v<T, Components>...};
-
-        for (std::size_t index = 0; index < sizeof...(Components); ++index) {
+        for (size_t index = 0; index < sizeof...(Components); ++index) {
             if (matches[index]) {
                 return index;
             }
         }
-        return kNullComponent;  // Component type not found
+        return kNullComponent;
     }
 
     using ComponentIndexArray = std::array<size_t, sizeof...(Components)>;
 
-    tEntity mEntities;
-    std::vector<bool> mEntityValid;  // Quickly track if an entity is valid
+    EntityContainer mEntities;
+    std::vector<bool> mEntityValid;
     std::tuple<ComponentStorage<Components>...> mComponentStorages;
-    std::vector<ComponentIndexArray> mComponentIndices;  // Store component indices for each entity
+    std::vector<ComponentIndexArray> mComponentIndices;
 };
+
 }  // namespace ECSEngine

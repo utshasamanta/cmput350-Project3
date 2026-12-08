@@ -1,9 +1,27 @@
 #include "WindowManager.h"
+#include <utility>
+#include <algorithm>
+#include <cstdint>
+#include <stdexcept>
 
 #include <algorithm>
 #include <cstdint>
 
 namespace ECSEngine {
+
+
+WindowManager::WindowManager(std::shared_ptr<sf::RenderWindow> window)
+    : mWindow(std::move(window)), mWorldCenter(0.0f, 0.0f), mWorldUnitsPerPixel(1.0f) {
+        if (!mWindow) {
+            throw std::invalid_argument("Window pointer cannot be null");
+        }
+
+        const sf::Vector2u size = mWindow->getSize();
+        mWorldCenter = {
+            static_cast<float>(size.x) / 2.0f,
+            static_cast<float>(size.y)/ 2.0f
+        };
+}
 
 WindowManager::WindowManager(unsigned int width, unsigned int height, const std::string& title)
     : mWindow(std::make_shared<sf::RenderWindow>(sf::VideoMode({width, height}), title)),

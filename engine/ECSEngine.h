@@ -24,11 +24,12 @@ namespace ECSEngine {
 template <typename... Components>
 class EngineView {
 public:
-    virtual SoundManager& GetSoundManager() = 0;
-    virtual ShaderManager& GetShaderManager() = 0;
-    virtual SpriteManager& GetSpriteManager() = 0;
-    virtual EntityManager<Components...>& GetEntityManager() = 0;
-    virtual WindowManager& GetWindowManager() = 0;
+    virtual ~EngineView() = deault;
+    virtual std::shared_ptr<SceneView<Components...>> GetScene() = 0;
+    virtual std::shared_ptr<sf::RenderWindow> MakeScene() = 0;
+    virtual void AddScene(std::shared_ptr<SceneView<Components...>> scene) = 0;
+    virtual void RemoveCurrentScene() = 0;
+    virtual void close() = 0;
 };
 
 template <typename... Components>
@@ -38,6 +39,28 @@ public:
     ~ECSEngine();
 
     void Run();
+
+    std::shared_ptr<SceneView<Components...>> GetScene() override {
+        if (mScenes.empty()) {
+            return nullptr;
+        }
+        return mScenes.back();
+    }
+
+    std::shared_ptr<SceneView<Components...>> MakeScene() override {
+        return std::shared_ptr<SceneView<Components...>>(new ECSScene<Components...>(mWindowManager.GetWindow()));
+    }
+
+    void AddScene(std::shared_ptr<SceneView<Components...>> scene) override {
+        if (!scene) {
+            throw std::invalid_argument("Cannot add null scene");
+        }
+        mScenes.push_back(std::move(scene));
+    }
+
+    void RemoveCurrentScene() override {
+        mPopRequested = true;
+    }
 
     SoundManager& GetSoundManager() override { return mSoundManager; }
 
@@ -55,12 +78,28 @@ private:
     bool ProcessEvents();
     void DebugDraw();
 
-    EntityManager<Components...> mEntityManager;
-    SystemManager<Components...> mSystemManager;
+    void ApplySceneChanges() {
+        if (mPopRequested) {
+            if (!mScenes.empty()) {
+                mScenes.pop_back();
+            }
+            mPopRequested = false;
+        }
+
+        for (auto& scene : mNewScenes) {
+            mScenes.push_back(std::move(scene));
+        }
+        mNewScenes.clear();
+    }
+
+    std::vector<std::shared_ptr<SceneView<Components...>>> mScenes;
+    std::shared_ptr<SceneView<Components...>> mNewScenes;
     SpriteManager mSpriteManager;
     SoundManager mSoundManager;
     ShaderManager mShaderManager;
     WindowManager mWindowManager;
+
+    bool mPopRequested = false;
 
     // For debugging - pause and step the engine
     bool running, step;
