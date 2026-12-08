@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <limits>
 
 #include "CharacterComponents.h"
+#include "MathUtil.h"
 #include "ShaderManager.h"
 #include "SpriteManager.h"
 
@@ -12,6 +14,9 @@ namespace Game {
 struct GameSessionComponent {
     ECSEngine::EntityID player{0}; ECSEngine::EntityID powerSnack{0}; ECSEngine::EntityID portal{0};
     int playFrames{0}; bool communicationEstablished{false}; bool compassCollected{false};
+    float fallRespawnY{std::numeric_limits<float>::infinity()};
+    ECSEngine::EntityID camera{std::numeric_limits<ECSEngine::EntityID>::max()};
+    ECSEngine::Point2D cameraStart{};
 };
 
 struct GameAssets {

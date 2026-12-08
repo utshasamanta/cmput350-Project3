@@ -35,6 +35,7 @@ set(ECS_ENGINE_FILES
     Entity.h
     MathUtil.h
     Keyboard.h
+    Respawn.h
     SceneComponent.h
     Scene.h
 )

@@ -439,6 +439,69 @@ void TestVecnaSettlesBelowPlatform() {
           "Vecna should swing when Eleven returns to his height");
 }
 
+// AI-assisted: exercise the fall check after movement, before the camera runs.
+void TestFallRespawnsPlayerAndCamera() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{-140.0f, 895.0f}});
+    entities.AddComponent(player, MovementComponent{{-8.0f, 30.0f}});
+    entities.AddComponent(player, RespawnComponent{{700.0f, 520.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent collision{};
+    collision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+    collision.previousCollisionBox = {{-100.0f, 920.0f}, 48.0f, 95.0f};
+    entities.AddComponent(player, collision);
+    Game::PlayerComponent playerData;
+    playerData.hasPowers = true;
+    playerData.health = 3;
+    entities.AddComponent(player, playerData);
+
+    const auto camera = entities.CreateEntity("camera");
+    CameraComponent cameraData{};
+    cameraData.position = {-200.0f, 640.0f};
+    entities.AddComponent(camera, cameraData);
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    Game::GameSessionComponent sessionData;
+    sessionData.player = player;
+    sessionData.compassCollected = true;
+    sessionData.fallRespawnY = 896.0f;
+    sessionData.camera = camera;
+    sessionData.cameraStart = {764.0f, 640.0f};
+    entities.AddComponent(session, sessionData);
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic({}, {});
+    logic.Run(&engine, &engine);
+    Check(entities.GetComponent<LocationComponent>(player).loc.y == 895.0f,
+          "Leaving the left edge should only respawn Eleven after she falls below the map");
+
+    entities.AddComponent(camera, CameraShake{5, {4.0f, 2.0f}});
+    entities.GetComponent<InputComponent>(player).wallJumpFrames = 4;
+    MovementSystem<TEST_COMPONENTS> movement;
+    movement.Run(&engine, &engine);
+    logic.Run(&engine, &engine);
+
+    const auto position = entities.GetComponent<LocationComponent>(player).loc;
+    const auto velocity = entities.GetComponent<MovementComponent>(player).velocity;
+    const auto previousBox = entities.GetComponent<CollisionComponent>(player).previousCollisionBox;
+    Check(position.x == 700.0f && position.y == 520.0f && velocity.x == 0.0f && velocity.y == 0.0f,
+          "A fall should respawn Eleven at rest at the original spawn point");
+    Check(previousBox.topLeft.x == 740.0f && previousBox.topLeft.y == 545.0f &&
+              entities.GetComponent<InputComponent>(player).wallJumpFrames == 0,
+          "Respawning should reset the previous hitbox and clear the wall jump state");
+    const auto cameraCenter = entities.GetComponent<CameraComponent>(camera).position;
+    Check(cameraCenter.x == 764.0f && cameraCenter.y == 640.0f &&
+              entities.GetComponent<CameraShake>(camera).frameLimit == 0,
+          "A fall should reset the camera and clear any shake on the respawn frame");
+    const auto& playerAfterFall = entities.GetComponent<Game::PlayerComponent>(player);
+    Check(playerAfterFall.hasPowers && playerAfterFall.health == 3 &&
+              entities.GetComponent<Game::GameSessionComponent>(session).compassCollected,
+          "A fall should preserve existing health, powers, and collectibles");
+}
+
 void TestBossSpawnsAtPlayerFeet() {
     TestEngine engine;
     auto& entities = engine.entities;
@@ -891,6 +954,7 @@ int main() {
     TestDashAvoidsContactDamage();
     TestVecnaChasesAndHitsHarder();
     TestVecnaSettlesBelowPlatform();
+    TestFallRespawnsPlayerAndCamera();
     TestBossSpawnsAtPlayerFeet();
     TestEnemiesSpawnBetweenCombatGates();
     TestEnemiesWaitForPowerPickup();

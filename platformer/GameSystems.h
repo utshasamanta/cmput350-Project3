@@ -13,6 +13,7 @@
 
 #include "AnimationComponent.h"
 #include "CameraComponent.h"
+#include "CameraComponent.h"
 #include "CollisionComponent.h"
 #include "EffectsLogic.h"
 #include "GameComponents.h"
@@ -21,6 +22,7 @@
 #include "Keyboard.h"
 #include "LocationComponent.h"
 #include "MovementSystem.h"
+#include "Respawn.h"
 #include "SceneComponent.h"
 #include "SoundManager.h"
 #include "SpriteComponent.h"
@@ -293,6 +295,10 @@ public:
             return ECSEngine::kContinue;
         }
         ++session.playFrames;
+        if (RespawnFallenPlayer(entities, session)) {
+            return ECSEngine::kContinue;
+        }
+
         const float elapsedSeconds = static_cast<float>(session.playFrames) / 60.0f;
         if (mAssets.projectileShader != ECSEngine::kNoShader) {
             scene->GetShaderManager().SetFloat(mAssets.projectileShader, "time", elapsedSeconds);
@@ -316,6 +322,43 @@ public:
     }
 
 private:
+    // AI-assisted: recover from falling below the map before the camera draws this frame.
+    bool RespawnFallenPlayer(ECSEngine::EntityManager<Components...>& entities,
+                            const GameSessionComponent& session) {
+        const auto playerID = session.player;
+        const auto* location = entities.template FindComponent<ECSEngine::LocationComponent>(playerID);
+        if (location == nullptr || location->loc.y < session.fallRespawnY ||
+            !ECSEngine::RespawnEntity(entities, playerID)) {
+            return false;
+        }
+
+        if (auto* input = entities.template FindComponent<ECSEngine::InputComponent>(playerID)) {
+            input->lastDash = 0;
+            input->jumpFrames = 0;
+            input->wallJumpFrames = 0;
+            input->wallSide = 0;
+            input->dropThroughFrames = 0;
+        }
+        if (auto* gravity = entities.template FindComponent<ECSEngine::GravityComponent>(playerID)) {
+            gravity->disabledTimer = 0;
+        }
+        if (auto* player = entities.template FindComponent<PlayerComponent>(playerID)) {
+            player->attacking = false;
+            player->projectileSpawned = false;
+            player->damageAnimationFrames = 0;
+            if (entities.template HasComponent<ECSEngine::AnimationComponent>(playerID)) {
+                SetAnimation(entities, playerID, mAssets, AnimationState::Idle, true);
+            }
+        }
+        if (auto* camera = entities.template FindComponent<ECSEngine::CameraComponent>(session.camera)) {
+            camera->position = session.cameraStart;
+        }
+        if (auto* shake = entities.template FindComponent<ECSEngine::CameraShake>(session.camera)) {
+            *shake = {};
+        }
+        return true;
+    }
+
     void UpdatePlayer(ECSEngine::EntityManager<Components...>& entities,
                       GameSessionComponent& session) {
         const auto playerID = session.player;
