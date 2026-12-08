@@ -173,6 +173,11 @@ bool ECSEngine<Components...>::ProcessEvents() {
             return false;
         }
 
+        // AI-assisted: resize the viewport while keeping the camera coordinates fixed.
+        if (event->template is<sf::Event::Resized>()) {
+            mWindowManager.UpdateViewport();
+        }
+
         if (const auto* keyPressed = event->template getIf<sf::Event::KeyPressed>()) {
             const size_t keyIndex = static_cast<size_t>(keyPressed->scancode);
             bool wasDown = false;

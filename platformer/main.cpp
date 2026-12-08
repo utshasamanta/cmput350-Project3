@@ -439,7 +439,9 @@ std::shared_ptr<ECSEngine::SceneView<COMPONENTS>> CreateGameScene(
     auto& shaders = scene->GetShaderManager();
     auto& sounds = scene->GetSoundManager();
 
-    scene->GetWindowManager().GetWindow()->setFramerateLimit(60);
+    auto window = scene->GetWindowManager().GetWindow();
+    window->setFramerateLimit(60);
+    window->setKeyRepeatEnabled(false);
 
     sounds.RegisterSound(gResourcePath + "sfx_jump.ogg", "jumpSmall");
     sounds.RegisterSound(gResourcePath + "sfx_jump-high.ogg", "jumpLong");

@@ -15,7 +15,9 @@ public:
     WindowManager(unsigned int width, unsigned int height, const std::string& title);
     ~WindowManager() = default;
     std::shared_ptr<sf::RenderWindow> GetWindow() const;
+    // AI-assisted: these bounds describe the drawing coordinates inside the viewport.
     Rect GetWindowBounds() const;
+    void UpdateViewport();
 
     void SetCamera(const Point2D& worldPt, const Point2D& screenPt);
     void SetWorldCenter(const Point2D& worldCenter);
