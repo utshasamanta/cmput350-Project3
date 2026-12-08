@@ -12,17 +12,21 @@
 
 namespace ECSEngine {
 
-using SpriteID = size_t;
+using SpriteID = std::size_t;
 
 class SpriteManager {
 public:
     SpriteManager() = default;
     ~SpriteManager() = default;
+    // IDs belong to this manager. Register every region before calling Finalize().
     [[nodiscard]] SpriteID RegisterTexture(const std::string& texturePath, const Rect& sourceRect,
                                            unsigned int maxPackedDimension = 768U);
     void Finalize();
+    // After Finalize(), returned references are valid for the lifetime of the manager.
     sf::Sprite& GetSprite(SpriteID id);
+    [[nodiscard]] const sf::Texture& GetTexture() const;
     [[nodiscard]] const sf::Texture& GetTexture(SpriteID id) const;
+    // Available during registration. Keep a copy if more regions may be added.
     [[nodiscard]] const sf::IntRect& GetTextureRect(SpriteID id) const;
 
 private:

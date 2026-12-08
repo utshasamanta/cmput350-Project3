@@ -123,6 +123,32 @@ public:
         return GetComponentStorage<T>().mStorage[storageIndex];
     }
 
+    // AI-assisted: check which component types this manager can store.
+    template <typename T>
+    static constexpr bool SupportsComponent() {
+        return GetComponentIndex<T>() != kNullComponent;
+    }
+
+    // AI-assisted: a missing component returns nullptr, including unregistered types.
+    // A returned pointer can be invalidated by changes to that type's storage.
+    template <typename T>
+    T* FindComponent(EntityID entity) {
+        constexpr size_t componentIndex = GetComponentIndex<T>();
+        if constexpr (componentIndex == kNullComponent) {
+            return nullptr;
+        } else {
+            if (!IsValid(entity)) {
+                return nullptr;
+            }
+
+            const size_t storageIndex = mComponentIndices[entity][componentIndex];
+            if (storageIndex == kNullComponent) {
+                return nullptr;
+            }
+            return &GetComponentStorage<T>().mStorage[storageIndex];
+        }
+    }
+
     template <typename T>
     ComponentStorage<T>& GetComponentStorage() {
         return std::get<ComponentStorage<T>>(mComponentStorages);
@@ -143,8 +169,9 @@ public:
 private:
     template <typename T>
     static constexpr size_t GetComponentIndex() {
-        constexpr bool matches[] = {std::is_same_v<T, Components>...};
-        for (size_t index = 0; index < sizeof...(Components); ++index) {
+        constexpr std::array<bool, sizeof...(Components)> matches{
+            std::is_same_v<T, Components>...};
+        for (size_t index = 0; index < matches.size(); ++index) {
             if (matches[index]) {
                 return index;
             }

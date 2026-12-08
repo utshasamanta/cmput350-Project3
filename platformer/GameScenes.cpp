@@ -307,7 +307,8 @@ Game::GameAssets RegisterGameAssets(ECSEngine::SpriteManager& sprites,
     assets.projectileShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/psychic_glow.frag");
     assets.portalShader = shaders.RegisterFragmentShader(
-        gResourcePath + "shaders/portal_distortion.frag", false);
+        gResourcePath + "shaders/portal_distortion.frag",
+        ECSEngine::ShaderTextureMode::SpriteRegion);
     return assets;
 }
 

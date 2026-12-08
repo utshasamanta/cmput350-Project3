@@ -521,6 +521,11 @@ private:
                              ECSEngine::EntityID playerID) {
         const auto playerPosition =
             entities.template GetComponent<ECSEngine::LocationComponent>(playerID).loc;
+        // AI-assisted: aim at the player and enemy centers so sprite sizes do not shift the target.
+        const auto playerBox = entities.template HasComponent<ECSEngine::CollisionComponent>(playerID)
+                                   ? GetWorldBox(entities, playerID)
+                                   : ECSEngine::Rect{playerPosition, 0.0f, 0.0f};
+        const float playerCenterX = playerBox.topLeft.x + playerBox.width / 2.0f;
         std::vector<ECSEngine::EntityID> ids;
         for (const ECSEngine::Entity& entity : entities) {
             const auto id = entity.GetID();
@@ -536,16 +541,23 @@ private:
             auto& movement = entities.template GetComponent<ECSEngine::MovementComponent>(id);
             const auto position =
                 entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
-            const float distance = playerPosition.x - position.x;
+            const auto enemyBox = entities.template HasComponent<ECSEngine::CollisionComponent>(id)
+                                      ? GetWorldBox(entities, id)
+                                      : ECSEngine::Rect{position, 0.0f, 0.0f};
+            const float enemyCenterX = enemyBox.topLeft.x + enemyBox.width / 2.0f;
+            const float distance = playerCenterX - enemyCenterX;
+            const float horizontalDistance = std::abs(distance);
             const float pursuitRange =
                 enemy.boss ? mBalance.bossPursuitRange : mBalance.normalEnemyPursuitRange;
-            movement.velocity.x = std::abs(distance) < pursuitRange
-                                      ? (distance < 0.0f ? -enemy.speed : enemy.speed)
+            // Limit the last chase step so the enemy stops without crossing the target.
+            movement.velocity.x = horizontalDistance < pursuitRange
+                                      ? std::clamp(distance, -enemy.speed, enemy.speed)
                                       : 0.0f;
             if (enemy.attackCooldown > 0) {
                 --enemy.attackCooldown;
             }
-            if (entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
+            if (movement.velocity.x != 0.0f &&
+                entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
                 entities.template GetComponent<ECSEngine::SpriteComponent>(id).flipHorizontal =
                     movement.velocity.x < 0.0f;
             }
@@ -557,10 +569,13 @@ private:
             }
             auto& animation =
                 entities.template GetComponent<ECSEngine::AnimationComponent>(id);
+            const bool withinAttackHeight =
+                playerBox.topLeft.y < enemyBox.topLeft.y + enemyBox.height &&
+                enemyBox.topLeft.y < playerBox.topLeft.y + playerBox.height;
             if (enemy.attacking && animation.finished) {
                 enemy.attacking = false;
                 SetEnemyAnimation(entities, id, mAssets.bossIdleFrames, true);
-            } else if (!enemy.attacking && std::abs(distance) < 200.0f &&
+            } else if (!enemy.attacking && horizontalDistance < 200.0f && withinAttackHeight &&
                        enemy.attackCooldown == 0) {
                 enemy.attacking = true;
                 enemy.attackCooldown = 90;

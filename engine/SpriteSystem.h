@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <type_traits>
 #include <vector>
 
 #include "AnimationComponent.h"
@@ -26,13 +25,14 @@ public:
     tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
         auto& entities = scene->GetEntityManager();
         auto& sprites = scene->GetSpriteManager();
+        auto& shaders = scene->GetShaderManager();
         auto& windowManager = scene->GetWindowManager();
         auto window = windowManager.GetWindow();
 
         struct DrawItem {
             int layer;
-            const sf::Texture* texture;
             ShaderID shader;
+            const sf::IntRect* shaderRegion;
             std::array<sf::Vertex, 6> vertices;
         };
         std::vector<DrawItem> items;
@@ -47,20 +47,15 @@ public:
 
             const auto& sprite = entities.template GetComponent<SpriteComponent>(id);
             const auto& location = entities.template GetComponent<LocationComponent>(id);
-            SpriteID textureID = sprite.textureID;
+            SpriteID frameID = sprite.textureID;
 
-            if constexpr ((std::is_same_v<AnimationComponent, Components> || ...)) {
-                if (entities.template HasComponent<AnimationComponent>(id)) {
-                    const auto& animation =
-                        entities.template GetComponent<AnimationComponent>(id);
-                    if (animation.frameCount > 0) {
-                        textureID = animation.frames[animation.currentFrame];
-                    }
-                }
+            // AI-assisted: use the current animation frame when the sprite has one.
+            const auto* animation = entities.template FindComponent<AnimationComponent>(id);
+            if (animation != nullptr && animation->frameCount > 0) {
+                frameID = animation->frames[animation->currentFrame];
             }
 
-            const auto& texture = sprites.GetTexture(textureID);
-            const auto& textureRect = sprites.GetTextureRect(textureID);
+            const auto& textureRect = sprites.GetTextureRect(frameID);
             const float scale = sprite.worldSpace ? 1.0f / windowManager.GetWorldScale() : 1.0f;
             const float width = sprite.bounds.width * scale;
             const float height = sprite.bounds.height * scale;
@@ -94,7 +89,11 @@ public:
             const float firstX = sprite.flipHorizontal ? txRight : txLeft;
             const float secondX = sprite.flipHorizontal ? txLeft : txRight;
 
-            DrawItem item{sprite.layer, &texture, sprite.shaderID, {}};
+            const sf::IntRect* shaderRegion = nullptr;
+            if (sprite.shaderID != kNoShader && shaders.UsesSpriteRegion(sprite.shaderID)) {
+                shaderRegion = &textureRect;
+            }
+            DrawItem item{sprite.layer, sprite.shaderID, shaderRegion, {}};
             const std::array<sf::Vector2f, 6> positions{{
                 {left, top}, {right, top}, {right, bottom},
                 {left, top}, {right, bottom}, {left, bottom}}};
@@ -109,37 +108,42 @@ public:
             items.push_back(item);
         }
 
+        if (items.empty()) {
+            return kContinue;
+        }
+
         std::stable_sort(items.begin(), items.end(), [](const DrawItem& left, const DrawItem& right) {
             return left.layer < right.layer;
         });
 
+        const auto& atlas = sprites.GetTexture();
         sf::VertexArray batch(sf::PrimitiveType::Triangles);
-        const sf::Texture* batchTexture = nullptr;
         ShaderID batchShader = kNoShader;
-        int batchLayer = 0;
+        const sf::IntRect* batchRegion = nullptr;
 
         const auto flush = [&]() {
             if (batch.getVertexCount() == 0) {
                 return;
             }
             sf::RenderStates states;
-            states.texture = batchTexture;
-            states.shader = batchShader == kNoShader
-                                ? nullptr
-                                : &scene->GetShaderManager().GetShader(batchShader);
+            states.texture = &atlas;
+            if (batchShader != kNoShader) {
+                if (batchRegion != nullptr) {
+                    shaders.SetSpriteRegion(batchShader, *batchRegion, atlas.getSize());
+                }
+                states.shader = &shaders.GetShader(batchShader);
+            }
             window->draw(batch, states);
             batch.clear();
         };
 
         for (const auto& item : items) {
             if (batch.getVertexCount() > 0 &&
-                (item.layer != batchLayer || item.texture != batchTexture ||
-                 item.shader != batchShader)) {
+                (item.shader != batchShader || item.shaderRegion != batchRegion)) {
                 flush();
             }
-            batchLayer = item.layer;
-            batchTexture = item.texture;
             batchShader = item.shader;
+            batchRegion = item.shaderRegion;
             for (const auto& vertex : item.vertices) {
                 batch.append(vertex);
             }

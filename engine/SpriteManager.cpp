@@ -1,12 +1,23 @@
 #include "SpriteManager.h"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace ECSEngine {
+namespace {
+
+unsigned int RoundUpToPowerOfTwo(unsigned int size) {
+    unsigned int power = 1;
+    while (power < size) {
+        power *= 2;
+    }
+    return power;
+}
+
+}  // namespace
 
 SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Rect& sourceRect,
                                         unsigned int maxPackedDimension) {
@@ -30,10 +41,14 @@ SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Re
         return existing->second;
     }
 
-    auto [source, inserted] = mSourceImages.try_emplace(texturePath);
-    if (inserted && !source->second.loadFromFile(texturePath)) {
-        mSourceImages.erase(source);
-        throw std::runtime_error("Failed to load sprite image: " + texturePath);
+    // AI-assisted: load each PNG once and cache it after a successful read.
+    auto source = mSourceImages.find(texturePath);
+    if (source == mSourceImages.end()) {
+        sf::Image image;
+        if (!image.loadFromFile(texturePath)) {
+            throw std::runtime_error("Failed to load sprite image: " + texturePath);
+        }
+        source = mSourceImages.emplace(texturePath, std::move(image)).first;
     }
     const auto sourceSize = source->second.getSize();
     if (static_cast<unsigned int>(inputRect.position.x + inputRect.size.x) > sourceSize.x ||
@@ -43,9 +58,12 @@ SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Re
 
     if (mAtlasLimit == 0) {
         const auto maximum = std::min(sf::Texture::getMaximumSize(), 4096U);
-        mAtlasLimit = std::bit_floor(maximum);
-        if (mAtlasLimit < 256U) {
+        if (maximum < 256U) {
             throw std::runtime_error("Graphics hardware supports textures smaller than 256 pixels");
+        }
+        mAtlasLimit = RoundUpToPowerOfTwo(maximum);
+        if (mAtlasLimit > maximum) {
+            mAtlasLimit /= 2;
         }
         mAtlasImage.resize({mAtlasLimit, mAtlasLimit}, sf::Color::Transparent);
     }
@@ -118,8 +136,8 @@ void SpriteManager::Finalize() {
         throw std::logic_error("Cannot finalize an empty sprite atlas");
     }
 
-    const auto atlasWidth = std::bit_ceil(mUsedWidth);
-    const auto atlasHeight = std::bit_ceil(mUsedHeight);
+    const auto atlasWidth = RoundUpToPowerOfTwo(mUsedWidth);
+    const auto atlasHeight = RoundUpToPowerOfTwo(mUsedHeight);
     sf::Image compactAtlas({atlasWidth, atlasHeight}, sf::Color::Transparent);
     const sf::IntRect usedRegion({0, 0},
                                  {static_cast<int>(mUsedWidth), static_cast<int>(mUsedHeight)});
@@ -138,6 +156,8 @@ void SpriteManager::Finalize() {
         mSprites.push_back(std::move(sprite));
     }
     mAtlasImage = sf::Image{};
+    mSourceImages.clear();
+    mRegisteredRegions.clear();
     mFinalized = true;
 }
 
@@ -148,11 +168,19 @@ sf::Sprite& SpriteManager::GetSprite(SpriteID id) {
     return mSprites[id];
 }
 
+// AI-assisted: both accessors return the scene's shared atlas.
+const sf::Texture& SpriteManager::GetTexture() const {
+    if (!mFinalized) {
+        throw std::logic_error("Cannot use the sprite atlas before finalizing it");
+    }
+    return mAtlasTexture;
+}
+
 const sf::Texture& SpriteManager::GetTexture(SpriteID id) const {
     if (!mFinalized || id >= mTextureRects.size()) {
         throw std::out_of_range("Invalid SpriteID");
     }
-    return mAtlasTexture;
+    return GetTexture();
 }
 
 const sf::IntRect& SpriteManager::GetTextureRect(SpriteID id) const {

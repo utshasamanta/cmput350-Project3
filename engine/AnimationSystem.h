@@ -1,7 +1,5 @@
 #pragma once
 
-#include <type_traits>
-
 #include "AnimationComponent.h"
 #include "SceneComponent.h"
 #include "SystemManager.h"
@@ -18,35 +16,29 @@ public:
 
     tSystemReturn Run(EngineView<Components...>*, SceneView<Components...>* scene) override {
         auto& entities = scene->GetEntityManager();
-        if (!IsGameplayActive<Components...>(entities)) {
+        if (!EntityManager<Components...>::template SupportsComponent<AnimationComponent>() ||
+            !IsGameplayActive(entities)) {
             return kContinue;
         }
 
-        if constexpr ((std::is_same_v<AnimationComponent, Components> || ...)) {
-            for (const Entity& entity : entities) {
-                const EntityID id = entity.GetID();
-                if (!entities.IsValid(id) ||
-                    !entities.template HasComponent<AnimationComponent>(id)) {
-                    continue;
-                }
+        // AI-assisted: skip entities that have no active animation.
+        for (const Entity& entity : entities) {
+            auto* animation = entities.template FindComponent<AnimationComponent>(entity.GetID());
+            if (animation == nullptr || !animation->playing || animation->frameCount == 0) {
+                continue;
+            }
+            if (++animation->frameTicks < animation->ticksPerFrame) {
+                continue;
+            }
 
-                auto& animation = entities.template GetComponent<AnimationComponent>(id);
-                if (!animation.playing || animation.frameCount == 0) {
-                    continue;
-                }
-                if (++animation.frameTicks < animation.ticksPerFrame) {
-                    continue;
-                }
-
-                animation.frameTicks = 0;
-                if (animation.currentFrame + 1 < animation.frameCount) {
-                    ++animation.currentFrame;
-                } else if (animation.loop) {
-                    animation.currentFrame = 0;
-                } else {
-                    animation.playing = false;
-                    animation.finished = true;
-                }
+            animation->frameTicks = 0;
+            if (animation->currentFrame + 1 < animation->frameCount) {
+                ++animation->currentFrame;
+            } else if (animation->loop) {
+                animation->currentFrame = 0;
+            } else {
+                animation->playing = false;
+                animation->finished = true;
             }
         }
 
