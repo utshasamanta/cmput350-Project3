@@ -112,14 +112,36 @@ void SetGate(ECSEngine::EntityManager<Components...>& entities,
     if (closed) {
         ECSEngine::CollisionComponent collision{};
         collision.staticEntity = true;
-        collision.collisionBox = {{0.0f, 0.0f}, 32.0f, 256.0f};
+        collision.collisionBox = {{32.0f, -1024.0f}, 32.0f, 2048.0f};
         const auto& location = entities.template GetComponent<ECSEngine::LocationComponent>(id);
         collision.previousCollisionBox = {
-            location.loc, collision.collisionBox.width, collision.collisionBox.height};
+            {location.loc.x + collision.collisionBox.topLeft.x,
+             location.loc.y + collision.collisionBox.topLeft.y},
+            collision.collisionBox.width, collision.collisionBox.height};
         entities.template AddComponent<ECSEngine::CollisionComponent>(id, collision);
     } else if (entities.template HasComponent<ECSEngine::CollisionComponent>(id)) {
         entities.template RemoveComponent<ECSEngine::CollisionComponent>(id);
     }
+}
+
+template <typename... Components, std::size_t FrameCount>
+void SetEnemyAnimation(ECSEngine::EntityManager<Components...>& entities,
+                       ECSEngine::EntityID id,
+                       const std::array<ECSEngine::SpriteID, FrameCount>& frames,
+                       bool loop, bool restart = false) {
+    auto& animation = entities.template GetComponent<ECSEngine::AnimationComponent>(id);
+    if (!restart && animation.frameCount == frames.size() &&
+        animation.frames[0] == frames[0] && !animation.finished) {
+        return;
+    }
+    std::copy(frames.begin(), frames.end(), animation.frames.begin());
+    animation.frameCount = frames.size();
+    animation.currentFrame = 0;
+    animation.frameTicks = 0;
+    animation.ticksPerFrame = 6;
+    animation.loop = loop;
+    animation.playing = true;
+    animation.finished = false;
 }
 
 template <typename... Components>
@@ -135,18 +157,30 @@ ECSEngine::EntityID CreateEnemy(ECSEngine::EntityManager<Components...>& entitie
     entities.template AddComponent<ECSEngine::GravityComponent>(
         id, ECSEngine::GravityComponent{{0.0f, 0.35f}});
     entities.template AddComponent<ECSEngine::SpriteComponent>(id, ECSEngine::SpriteComponent{
-                                            boss ? assets.bossSprite : assets.enemySprite,
-                                            {{0.0f, 0.0f}, boss ? 112.0f : 64.0f,
-                                             boss ? 112.0f : 64.0f},
+                                            boss ? assets.bossIdleFrames[0]
+                                                 : assets.enemyRunFrames[0],
+                                            {{0.0f, 0.0f}, boss ? 208.0f : 128.0f,
+                                             boss ? 208.0f : 176.0f},
                                             true});
     auto& sprite = entities.template GetComponent<ECSEngine::SpriteComponent>(id);
     sprite.layer = 5;
-    sprite.shaderID = boss ? assets.projectileShader : ECSEngine::kNoShader;
+    ECSEngine::AnimationComponent animation{};
+    if (boss) {
+        std::copy(assets.bossIdleFrames.begin(), assets.bossIdleFrames.end(),
+                  animation.frames.begin());
+        animation.frameCount = assets.bossIdleFrames.size();
+    } else {
+        std::copy(assets.enemyRunFrames.begin(), assets.enemyRunFrames.end(),
+                  animation.frames.begin());
+        animation.frameCount = assets.enemyRunFrames.size();
+    }
+    animation.loop = true;
+    entities.template AddComponent<ECSEngine::AnimationComponent>(id, animation);
 
     ECSEngine::CollisionComponent collision{};
     collision.staticEntity = false;
-    collision.collisionBox = boss ? ECSEngine::Rect{{12.0f, 22.0f}, 88.0f, 88.0f}
-                                  : ECSEngine::Rect{{8.0f, 10.0f}, 48.0f, 50.0f};
+    collision.collisionBox = boss ? ECSEngine::Rect{{28.0f, 30.0f}, 152.0f, 164.0f}
+                                  : ECSEngine::Rect{{28.0f, 24.0f}, 72.0f, 136.0f};
     collision.previousCollisionBox = {
         {position.x + collision.collisionBox.topLeft.x,
          position.y + collision.collisionBox.topLeft.y},
@@ -183,7 +217,8 @@ void CreateProjectile(ECSEngine::EntityManager<Components...>& entities,
     sprite.shaderID = assets.projectileShader;
     entities.template AddComponent<ECSEngine::SpriteComponent>(id, sprite);
     ECSEngine::AnimationComponent animation;
-    animation.frames = assets.projectileFrames;
+    std::copy(assets.projectileFrames.begin(), assets.projectileFrames.end(),
+              animation.frames.begin());
     animation.frameCount = assets.projectileFrames.size();
     animation.ticksPerFrame = 3;
     animation.loop = true;
@@ -195,9 +230,26 @@ void CreateProjectile(ECSEngine::EntityManager<Components...>& entities,
 template <typename... Components>
 void CreateImpactParticles(ECSEngine::EntityManager<Components...>& entities,
                            const GameAssets& assets, ECSEngine::Point2D position) {
+    const auto effect = entities.CreateEntity("psychic-impact-animation");
+    entities.template AddComponent<ECSEngine::LocationComponent>(
+        effect, ECSEngine::LocationComponent{position});
+    ECSEngine::SpriteComponent effectSprite{
+        assets.impactFrames[0], {{0.0f, 0.0f}, 88.0f, 88.0f}, true};
+    effectSprite.layer = 20;
+    effectSprite.shaderID = assets.projectileShader;
+    entities.template AddComponent<ECSEngine::SpriteComponent>(effect, effectSprite);
+    ECSEngine::AnimationComponent effectAnimation;
+    std::copy(assets.impactFrames.begin(), assets.impactFrames.end(),
+              effectAnimation.frames.begin());
+    effectAnimation.frameCount = assets.impactFrames.size();
+    effectAnimation.ticksPerFrame = 3;
+    effectAnimation.loop = false;
+    entities.template AddComponent<ECSEngine::AnimationComponent>(effect, effectAnimation);
+    entities.template AddComponent<ParticleComponent>(effect, ParticleComponent{18, sf::Color::White});
+
     constexpr std::array<sf::Color, 3> colors{
         sf::Color(76, 174, 255), sf::Color(177, 108, 255), sf::Color(255, 255, 255)};
-    for (int index = 0; index < 6; ++index) {
+    for (int index = 0; index < 3; ++index) {
         const auto id = entities.CreateEntity("psychic-impact");
         const float angle = static_cast<float>(index) * 1.04719755f;
         const float speed = 3.0f + static_cast<float>(index % 2);
@@ -207,7 +259,7 @@ void CreateImpactParticles(ECSEngine::EntityManager<Components...>& entities,
             id, ECSEngine::MovementComponent{
                                                 {std::cos(angle) * speed,
                                                  std::sin(angle) * speed}});
-        ECSEngine::SpriteComponent sprite{assets.projectileFrames[index],
+        ECSEngine::SpriteComponent sprite{assets.impactFrames[index],
                                           {{0.0f, 0.0f}, 16.0f, 16.0f}, true};
         sprite.layer = 20;
         sprite.tint = colors[static_cast<std::size_t>(index) % colors.size()];
@@ -302,11 +354,15 @@ public:
         }
 
         UpdatePlayer(entities, session);
+        UpdateCollectibles(entities, session);
         UpdateZones(entities, session);
         UpdateEnemyMovement(entities, session.player);
         UpdateProjectiles(entities, session);
+        UpdateDeadEnemies(entities);
         UpdatePlayerDamage(entities, session.player);
         UpdateParticles(entities);
+        UpdateSpores(entities, session.playFrames);
+        UpdatePortalAvailability(entities, session);
         UpdatePortalInteraction(entities, session);
         return ECSEngine::kContinue;
     }
@@ -336,6 +392,10 @@ private:
             player.facing = -1;
         } else if (movement.velocity.x > 0.5f) {
             player.facing = 1;
+        }
+        if (entities.template HasComponent<ECSEngine::SpriteComponent>(playerID)) {
+            entities.template GetComponent<ECSEngine::SpriteComponent>(playerID).flipHorizontal =
+                player.facing < 0;
         }
 
         if (player.attackCooldown > 0) {
@@ -374,24 +434,68 @@ private:
             }
         }
 
-        UpdatePowerSnack(entities, session, input, player, position);
     }
 
-    void UpdatePowerSnack(ECSEngine::EntityManager<Components...>& entities,
-                          const GameSessionComponent& session,
-                          const ECSEngine::InputComponent& input,
-                          PlayerComponent& player, ECSEngine::Point2D playerPosition) {
-        if (player.hasPowers || !entities.IsValid(session.powerSnack) ||
-            !entities.template HasComponent<ECSEngine::LocationComponent>(session.powerSnack) ||
-            !Pressed(input, ECSEngine::Key::E)) {
-            return;
+    void UpdateCollectibles(ECSEngine::EntityManager<Components...>& entities,
+                            GameSessionComponent& session) {
+        auto& player = entities.template GetComponent<PlayerComponent>(session.player);
+        const auto playerPosition =
+            entities.template GetComponent<ECSEngine::LocationComponent>(session.player).loc;
+        const auto playerBox =
+            entities.template HasComponent<ECSEngine::CollisionComponent>(session.player)
+                ? GetWorldBox(entities, session.player)
+                : ECSEngine::Rect{playerPosition, 64.0f, 64.0f};
+        std::vector<ECSEngine::EntityID> collected;
+        for (const ECSEngine::Entity& entity : entities) {
+            const auto id = entity.GetID();
+            if (!entities.IsValid(id) ||
+                !entities.template HasComponent<CollectibleComponent>(id) ||
+                !entities.template HasComponent<ECSEngine::LocationComponent>(id) ||
+                !entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
+                continue;
+            }
+            auto& collectible = entities.template GetComponent<CollectibleComponent>(id);
+            auto& location =
+                entities.template GetComponent<ECSEngine::LocationComponent>(id);
+            const auto& sprite =
+                entities.template GetComponent<ECSEngine::SpriteComponent>(id);
+            location.loc.y = collectible.baseY +
+                             std::sin(static_cast<float>(session.playFrames) * 0.06f +
+                                      collectible.phase) * 7.0f;
+            const ECSEngine::Rect collectibleBox{
+                {location.loc.x + sprite.bounds.topLeft.x,
+                 location.loc.y + sprite.bounds.topLeft.y},
+                sprite.bounds.width, sprite.bounds.height};
+            if (!Overlaps(playerBox, collectibleBox)) {
+                continue;
+            }
+
+            switch (collectible.kind) {
+                case CollectibleKind::PowerCore:
+                    player.hasPowers = true;
+                    collected.push_back(id);
+                    break;
+                case CollectibleKind::WalkieTalkie:
+                    session.communicationEstablished = true;
+                    collected.push_back(id);
+                    break;
+                case CollectibleKind::FirstAid:
+                    if (player.health < 5) {
+                        ++player.health;
+                        collected.push_back(id);
+                    }
+                    break;
+                case CollectibleKind::Compass:
+                    session.compassCollected = true;
+                    collected.push_back(id);
+                    break;
+            }
         }
-        const auto snackPosition =
-            entities.template GetComponent<ECSEngine::LocationComponent>(session.powerSnack).loc;
-        if (std::abs(playerPosition.x - snackPosition.x) < 112.0f &&
-            std::abs(playerPosition.y - snackPosition.y) < 128.0f) {
-            player.hasPowers = true;
-            entities.RemoveEntity(session.powerSnack);
+        for (const auto id : collected) {
+            if (id == session.powerSnack) {
+                session.powerSnack = ECSEngine::EntityManager<Components...>::kNullComponent;
+            }
+            entities.RemoveEntity(id);
         }
     }
 
@@ -411,7 +515,9 @@ private:
 
         for (const auto zoneID : zoneIDs) {
             auto& zone = entities.template GetComponent<CombatZoneComponent>(zoneID);
-            if (!zone.activated && player.hasPowers && playerPosition.x >= zone.startX &&
+            const bool eggoConsumed =
+                player.hasPowers && !entities.IsValid(session.powerSnack);
+            if (!zone.activated && eggoConsumed && playerPosition.x >= zone.startX &&
                 playerPosition.x <= zone.endX) {
                 zone.activated = true;
                 SetGate(entities, zone.leftGate, true);
@@ -431,12 +537,6 @@ private:
                 zone.cleared = true;
                 SetGate(entities, zone.leftGate, false);
                 SetGate(entities, zone.rightGate, false);
-                if (zone.bossZone && entities.IsValid(session.portal) &&
-                    entities.template HasComponent<PortalComponent>(session.portal)) {
-                    entities.template GetComponent<PortalComponent>(session.portal).active = true;
-                    entities.template GetComponent<ECSEngine::SpriteComponent>(session.portal).tint =
-                        sf::Color::White;
-                }
             }
         }
     }
@@ -454,6 +554,9 @@ private:
         }
         for (const auto id : ids) {
             auto& enemy = entities.template GetComponent<EnemyComponent>(id);
+            if (enemy.dead) {
+                continue;
+            }
             auto& movement = entities.template GetComponent<ECSEngine::MovementComponent>(id);
             const auto position =
                 entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
@@ -461,9 +564,29 @@ private:
             movement.velocity.x = std::abs(distance) < 560.0f
                                       ? (distance < 0.0f ? -enemy.speed : enemy.speed)
                                       : 0.0f;
+            if (enemy.attackCooldown > 0) {
+                --enemy.attackCooldown;
+            }
             if (entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
                 entities.template GetComponent<ECSEngine::SpriteComponent>(id).flipHorizontal =
                     movement.velocity.x < 0.0f;
+            }
+            if (!enemy.boss) {
+                continue;
+            }
+            if (!entities.template HasComponent<ECSEngine::AnimationComponent>(id)) {
+                continue;
+            }
+            auto& animation =
+                entities.template GetComponent<ECSEngine::AnimationComponent>(id);
+            if (enemy.attacking && animation.finished) {
+                enemy.attacking = false;
+                SetEnemyAnimation(entities, id, mAssets.bossIdleFrames, true);
+            } else if (!enemy.attacking && std::abs(distance) < 200.0f &&
+                       enemy.attackCooldown == 0) {
+                enemy.attacking = true;
+                enemy.attackCooldown = 90;
+                SetEnemyAnimation(entities, id, mAssets.bossAttackFrames, false, true);
             }
         }
     }
@@ -513,7 +636,7 @@ private:
                     continue;
                 }
                 auto& enemy = entities.template GetComponent<EnemyComponent>(enemyID);
-                if (enemy.health <= 0 ||
+                if (enemy.dead || enemy.health <= 0 ||
                     !Overlaps(projectileBox, GetWorldBox(entities, enemyID))) {
                     continue;
                 }
@@ -531,14 +654,26 @@ private:
             if (!entities.IsValid(enemyID)) {
                 continue;
             }
-            const auto enemy = entities.template GetComponent<EnemyComponent>(enemyID);
+            auto& enemy = entities.template GetComponent<EnemyComponent>(enemyID);
+            enemy.dead = true;
+            enemy.deathLifetime = static_cast<int>(mAssets.enemyDeathFrames.size()) * 6;
             if (enemy.zoneEntity != kNoZone && entities.IsValid(enemy.zoneEntity) &&
                 entities.template HasComponent<CombatZoneComponent>(enemy.zoneEntity)) {
                 auto& zone =
                     entities.template GetComponent<CombatZoneComponent>(enemy.zoneEntity);
                 zone.remainingEnemies = std::max(0, zone.remainingEnemies - 1);
             }
-            entities.RemoveEntity(enemyID);
+            auto& movement =
+                entities.template GetComponent<ECSEngine::MovementComponent>(enemyID);
+            movement.velocity = {0.0f, 0.0f};
+            if (entities.template HasComponent<ECSEngine::CollisionComponent>(enemyID)) {
+                entities.template RemoveComponent<ECSEngine::CollisionComponent>(enemyID);
+            }
+            if (!enemy.boss) {
+                if (entities.template HasComponent<ECSEngine::AnimationComponent>(enemyID)) {
+                    SetEnemyAnimation(entities, enemyID, mAssets.enemyDeathFrames, false, true);
+                }
+            }
         }
         for (const auto projectileID : expired) {
             if (entities.IsValid(projectileID)) {
@@ -550,6 +685,24 @@ private:
         }
 
         DamagePlayerOnContact(entities, session.player);
+    }
+
+    void UpdateDeadEnemies(ECSEngine::EntityManager<Components...>& entities) {
+        std::vector<ECSEngine::EntityID> expired;
+        for (const ECSEngine::Entity& entity : entities) {
+            const auto id = entity.GetID();
+            if (!entities.IsValid(id) ||
+                !entities.template HasComponent<EnemyComponent>(id)) {
+                continue;
+            }
+            auto& enemy = entities.template GetComponent<EnemyComponent>(id);
+            if (enemy.dead && --enemy.deathLifetime <= 0) {
+                expired.push_back(id);
+            }
+        }
+        for (const auto id : expired) {
+            entities.RemoveEntity(id);
+        }
     }
 
     void DamagePlayerOnContact(ECSEngine::EntityManager<Components...>& entities,
@@ -586,7 +739,7 @@ private:
             if (player.health <= 0) {
                 player.health = 5;
                 entities.template GetComponent<ECSEngine::LocationComponent>(playerID).loc =
-                    {700.0f, 640.0f};
+                    {700.0f, 520.0f};
                 entities.template GetComponent<ECSEngine::MovementComponent>(playerID).velocity =
                     {0.0f, 0.0f};
             }
@@ -633,6 +786,78 @@ private:
         }
     }
 
+    void UpdateSpores(ECSEngine::EntityManager<Components...>& entities, int playFrames) {
+        for (const ECSEngine::Entity& entity : entities) {
+            const auto id = entity.GetID();
+            if (!entities.IsValid(id) ||
+                !entities.template HasComponent<SporeComponent>(id) ||
+                !entities.template HasComponent<ECSEngine::LocationComponent>(id)) {
+                continue;
+            }
+            auto& spore = entities.template GetComponent<SporeComponent>(id);
+            auto& location =
+                entities.template GetComponent<ECSEngine::LocationComponent>(id);
+            if (--spore.lifetime <= 0) {
+                spore.lifetime = spore.maxLifetime;
+                spore.baseY = 80.0f + std::fmod(spore.phase * 137.0f, 600.0f);
+            }
+            location.loc.x += spore.drift;
+            if (location.loc.x > 4700.0f) {
+                location.loc.x = -100.0f;
+            } else if (location.loc.x < -100.0f) {
+                location.loc.x = 4700.0f;
+            }
+            location.loc.y = spore.baseY +
+                std::sin(static_cast<float>(playFrames) * 0.025f + spore.phase) * 14.0f;
+            if (entities.template HasComponent<ECSEngine::SpriteComponent>(id)) {
+                auto& sprite = entities.template GetComponent<ECSEngine::SpriteComponent>(id);
+                auto tint = sf::Color::White;
+                tint.a = static_cast<std::uint8_t>(
+                    60 + static_cast<int>(75.0f *
+                    (0.5f + 0.5f * std::sin(static_cast<float>(playFrames) * 0.04f +
+                                             spore.phase))));
+                sprite.tint = tint;
+            }
+        }
+    }
+
+    void UpdatePortalAvailability(ECSEngine::EntityManager<Components...>& entities,
+                                  const GameSessionComponent& session) {
+        if (!entities.IsValid(session.portal) ||
+            !entities.template HasComponent<PortalComponent>(session.portal)) {
+            return;
+        }
+        bool allZonesCleared = true;
+        bool hasBossZone = false;
+        for (const ECSEngine::Entity& entity : entities) {
+            const auto id = entity.GetID();
+            if (!entities.IsValid(id) ||
+                !entities.template HasComponent<CombatZoneComponent>(id)) {
+                continue;
+            }
+            const auto& zone =
+                entities.template GetComponent<CombatZoneComponent>(id);
+            allZonesCleared = allZonesCleared && zone.cleared;
+            hasBossZone = hasBossZone || zone.bossZone;
+        }
+        const bool active = allZonesCleared && hasBossZone &&
+                            session.communicationEstablished;
+        auto& portal = entities.template GetComponent<PortalComponent>(session.portal);
+        if (portal.active == active) {
+            return;
+        }
+        portal.active = active;
+        auto& sprite =
+            entities.template GetComponent<ECSEngine::SpriteComponent>(session.portal);
+        sprite.tint = active ? sf::Color::White : sf::Color(255, 255, 255, 100);
+        auto& animation =
+            entities.template GetComponent<ECSEngine::AnimationComponent>(session.portal);
+        animation.playing = active;
+        animation.loop = true;
+        animation.currentFrame = 0;
+        animation.frameTicks = 0;
+    }
+
     void UpdatePortalInteraction(ECSEngine::EntityManager<Components...>& entities,
                                  const GameSessionComponent& session) {
         if (!entities.IsValid(session.portal) ||
@@ -641,7 +866,7 @@ private:
             return;
         }
         const auto& portal = entities.template GetComponent<PortalComponent>(session.portal);
-        if (!portal.active) {
+        if (!portal.active || !session.communicationEstablished) {
             return;
         }
         const auto& input = entities.template GetComponent<ECSEngine::InputComponent>(session.player);
@@ -694,8 +919,10 @@ public:
                                          scene.mode == ECSEngine::SceneMode::Menu ? 220 : 185));
             window->draw(shade);
             if (scene.mode == ECSEngine::SceneMode::Menu) {
-                DrawCentered(*window, "RIFT RUNNER", size.x, size.y / 2.0f - 100.0f, 4,
-                             sf::Color(185, 143, 255));
+                DrawCentered(*window, "THE", size.x, size.y / 2.0f - 126.0f, 4,
+                             sf::Color(220, 32, 42));
+                DrawCentered(*window, "UPSIDE DOWN", size.x, size.y / 2.0f - 78.0f, 4,
+                             sf::Color(220, 32, 42));
                 DrawCentered(*window, "PRESS ENTER", size.x, size.y / 2.0f - 18.0f, 3,
                              sf::Color::White);
                 DrawCentered(*window, "MOVE AND JUMP TO FIND THE POWER CORE",
@@ -716,7 +943,7 @@ public:
         } else if (scene.mode == ECSEngine::SceneMode::Playing) {
             DrawText(*window, "WASD ARROWS MOVE  SPACE JUMP", 16.0f, 14.0f, 1,
                      sf::Color(220, 230, 255));
-            DrawText(*window, "F POWER  C DASH  E USE  ESC PAUSE", 16.0f, 32.0f, 1,
+            DrawText(*window, "F POWER  C DASH  E PORTAL  ESC PAUSE", 16.0f, 32.0f, 1,
                      sf::Color(170, 190, 225));
             if (entities.IsValid(session.player) &&
                 entities.template HasComponent<PlayerComponent>(session.player)) {
@@ -741,6 +968,42 @@ public:
                              ? "RIFT OPEN"
                              : "RIFT SEALED",
                          16.0f, 98.0f, 1, sf::Color(185, 143, 255));
+            }
+            DrawText(*window,
+                     session.communicationEstablished ? "COMMS ESTABLISHED"
+                                                      : "FIND THE WALKIE TALKIE",
+                     16.0f, 118.0f, 1,
+                     session.communicationEstablished ? sf::Color(160, 220, 255)
+                                                      : sf::Color(190, 170, 205));
+            if (session.compassCollected) {
+                DrawText(*window, "COMPASS FOUND", 16.0f, 138.0f, 1,
+                         sf::Color(220, 185, 125));
+            }
+            for (const ECSEngine::Entity& entity : entities) {
+                const auto id = entity.GetID();
+                if (!entities.IsValid(id) ||
+                    !entities.template HasComponent<EnemyComponent>(id)) {
+                    continue;
+                }
+                const auto& enemy = entities.template GetComponent<EnemyComponent>(id);
+                if (!enemy.boss || enemy.dead || enemy.maxHealth <= 0) {
+                    continue;
+                }
+                constexpr float barWidth = 240.0f;
+                const float fillWidth = barWidth *
+                    static_cast<float>(enemy.health) / static_cast<float>(enemy.maxHealth);
+                DrawCentered(*window, "VECNA", size.x, 14.0f, 1,
+                             sf::Color(220, 110, 190));
+                sf::RectangleShape background({barWidth, 12.0f});
+                background.setPosition({
+                    (static_cast<float>(size.x) - barWidth) / 2.0f, 28.0f});
+                background.setFillColor(sf::Color(65, 20, 38));
+                window->draw(background);
+                sf::RectangleShape health({fillWidth, 12.0f});
+                health.setPosition(background.getPosition());
+                health.setFillColor(sf::Color(205, 56, 103));
+                window->draw(health);
+                break;
             }
         }
         return ECSEngine::kContinue;

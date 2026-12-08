@@ -42,7 +42,11 @@ struct EnemyComponent {
     int zoneIndex{-1};
     ECSEngine::EntityID zoneEntity{kNoZone};
     float speed{1.5f};
+    int attackCooldown{0};
+    int deathLifetime{30};
     bool boss{false};
+    bool attacking{false};
+    bool dead{false};
 };
 
 struct ProjectileComponent {
@@ -51,8 +55,12 @@ struct ProjectileComponent {
     int lifetime{kProjectileLifetimeFrames};
 };
 
+enum class CollectibleKind { PowerCore, WalkieTalkie, FirstAid, Compass };
+
 struct CollectibleComponent {
-    bool unlocksPowers{false};
+    CollectibleKind kind{CollectibleKind::PowerCore};
+    float baseY{0.0f};
+    float phase{0.0f};
 };
 
 struct GateComponent {
@@ -80,24 +88,46 @@ struct ParticleComponent {
     sf::Color tint{sf::Color::White};
 };
 
+struct SporeComponent {
+    float phase{0.0f};
+    float drift{0.0f};
+    float baseY{0.0f};
+    int lifetime{0};
+    int maxLifetime{0};
+};
+
 struct GameSessionComponent {
     ECSEngine::EntityID player{0};
     ECSEngine::EntityID powerSnack{0};
     ECSEngine::EntityID portal{0};
     int playFrames{0};
+    bool communicationEstablished{false};
+    bool compassCollected{false};
 };
 
 struct GameAssets {
-    std::array<ECSEngine::SpriteID, 1> idleFrames{};
-    std::array<ECSEngine::SpriteID, 4> runningFrames{};
-    std::array<ECSEngine::SpriteID, 2> jumpingFrames{};
-    std::array<ECSEngine::SpriteID, 4> attackFrames{};
-    std::array<ECSEngine::SpriteID, 2> damageFrames{};
+    std::array<ECSEngine::SpriteID, 4> idleFrames{};
+    std::array<ECSEngine::SpriteID, 6> runningFrames{};
+    std::array<ECSEngine::SpriteID, 4> jumpingFrames{};
+    std::array<ECSEngine::SpriteID, 5> attackFrames{};
+    std::array<ECSEngine::SpriteID, 4> damageFrames{};
     std::array<ECSEngine::SpriteID, 6> projectileFrames{};
-    ECSEngine::SpriteID enemySprite{0};
-    ECSEngine::SpriteID bossSprite{0};
-    ECSEngine::SpriteID snackSprite{0};
-    ECSEngine::SpriteID portalSprite{0};
+    std::array<ECSEngine::SpriteID, 6> impactFrames{};
+    std::array<ECSEngine::SpriteID, 6> enemyRunFrames{};
+    std::array<ECSEngine::SpriteID, 5> enemyDeathFrames{};
+    std::array<ECSEngine::SpriteID, 4> bossIdleFrames{};
+    std::array<ECSEngine::SpriteID, 5> bossAttackFrames{};
+    std::array<ECSEngine::SpriteID, 8> portalFrames{};
+    std::array<ECSEngine::SpriteID, 3> backgroundLayers{};
+    std::array<ECSEngine::SpriteID, 3> vineSprites{};
+    ECSEngine::SpriteID powerCoreSprite{0};
+    ECSEngine::SpriteID walkieTalkieSprite{0};
+    ECSEngine::SpriteID firstAidSprite{0};
+    ECSEngine::SpriteID compassSprite{0};
+    ECSEngine::SpriteID sporeSprite{0};
+    ECSEngine::SpriteID groundSprite{0};
+    ECSEngine::SpriteID platformSprite{0};
+    ECSEngine::SpriteID gateSprite{0};
     ECSEngine::ShaderID projectileShader{ECSEngine::kNoShader};
     ECSEngine::ShaderID portalShader{ECSEngine::kNoShader};
 };

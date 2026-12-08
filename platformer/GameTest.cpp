@@ -1,4 +1,5 @@
 #include <stdexcept>
+#include <vector>
 
 #include "AnimationSystem.h"
 #include "ECSEngine.h"
@@ -14,7 +15,7 @@ using namespace ECSEngine;
         ScoreComponent, RespawnComponent, AnimationComponent, SceneComponent, Game::PlayerComponent, \
         Game::EnemyComponent, Game::ProjectileComponent, Game::CollectibleComponent,               \
         Game::GateComponent, Game::CombatZoneComponent, Game::PortalComponent,                       \
-        Game::ParticleComponent, Game::GameSessionComponent
+        Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent
 
 class TestEngine : public EngineView<TEST_COMPONENTS> {
 public:
@@ -70,6 +71,7 @@ void TestSceneTransitionsAndSingleAttack() {
     entities.AddComponent(player, LocationComponent{{0.0f, 0.0f}});
     entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
     entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, SpriteComponent{1, {{0.0f, 0.0f}, 64.0f, 64.0f}, true});
     entities.AddComponent(player, Game::PlayerComponent{});
     entities.AddComponent(player, AnimationComponent{});
 
@@ -78,8 +80,15 @@ void TestSceneTransitionsAndSingleAttack() {
     entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
 
     Game::GameAssets assets;
+    assets.idleFrames = {3, 4, 5, 6};
     assets.attackFrames.fill(1);
     assets.projectileFrames.fill(2);
+    Game::SetAnimation(entities, player, assets, Game::AnimationState::Idle, true);
+    const auto& initialAnimation = entities.GetComponent<AnimationComponent>(player);
+    Check(initialAnimation.frameCount == assets.idleFrames.size() &&
+          initialAnimation.frames[0] == 3 && initialAnimation.frames[1] == 4 &&
+          initialAnimation.frames[2] == 5 && initialAnimation.frames[3] == 6,
+          "Initial idle setup should register every idle frame");
     Game::SceneManagerSystem<TEST_COMPONENTS> sceneSystem;
     Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
     auto& input = entities.GetComponent<InputComponent>(player);
@@ -107,6 +116,13 @@ void TestSceneTransitionsAndSingleAttack() {
           "Escape should resume the game");
     SetKey(input, Key::Escape, false);
 
+    SetKey(input, Key::A, true);
+    logic.Run(&engine);
+    Check(entities.GetComponent<Game::PlayerComponent>(player).facing == -1 &&
+          entities.GetComponent<SpriteComponent>(player).flipHorizontal,
+          "Moving left should flip the player sprite");
+    SetKey(input, Key::A, false);
+
     SetKey(input, Key::F, true);
     logic.Run(&engine);
     Check(!entities.GetComponent<Game::PlayerComponent>(player).attacking,
@@ -128,6 +144,16 @@ void TestSceneTransitionsAndSingleAttack() {
     logic.Run(&engine);
     Check(CountProjectiles(entities) == 1,
           "The projectile should spawn once on the selected attack frame");
+    for (const Entity& entity : entities) {
+        const auto id = entity.GetID();
+        if (!entities.IsValid(id) || !entities.HasComponent<Game::ProjectileComponent>(id)) {
+            continue;
+        }
+        Check(entities.GetComponent<SpriteComponent>(id).flipHorizontal &&
+              entities.GetComponent<MovementComponent>(id).velocity.x < 0.0f,
+              "The projectile should face and travel in Eleven's direction");
+        break;
+    }
     logic.Run(&engine);
     Check(CountProjectiles(entities) == 1,
           "Holding F must not spawn additional projectiles");
@@ -175,7 +201,12 @@ void TestConfigurableEnemyHitCounts() {
     entities.AddComponent(lastProjectile, SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
     entities.AddComponent(lastProjectile, Game::ProjectileComponent{1, 1, 90});
     logic.Run(&engine);
-    Check(!entities.IsValid(boss), "The tenth hit should defeat the boss");
+    Check(entities.GetComponent<Game::EnemyComponent>(boss).dead,
+          "The tenth hit should defeat the boss");
+    for (int frame = 0; frame < 30; ++frame) {
+        logic.Run(&engine);
+    }
+    Check(!entities.IsValid(boss), "A defeated boss should be removed after its effect window");
 
     const auto normal = entities.CreateEntity("normal-enemy");
     entities.AddComponent(normal, LocationComponent{{300.0f, 300.0f}});
@@ -192,7 +223,13 @@ void TestConfigurableEnemyHitCounts() {
         entities.AddComponent(projectile, Game::ProjectileComponent{1, 1, 90});
         logic.Run(&engine);
     }
-    Check(!entities.IsValid(normal), "Two hits should defeat a normal enemy");
+    Check(entities.GetComponent<Game::EnemyComponent>(normal).dead,
+          "Two hits should defeat a normal enemy");
+    for (int frame = 0; frame < 30; ++frame) {
+        logic.Run(&engine);
+    }
+    Check(!entities.IsValid(normal),
+          "A defeated normal enemy should be removed after its death animation");
 }
 
 void TestDashAvoidsContactDamage() {
@@ -259,9 +296,19 @@ void TestEnemiesWaitForPowerPickup() {
     entities.AddComponent(zone, Game::CombatZoneComponent{
                                     50.0f, 150.0f, leftGate, rightGate, 0, 0, false, false, false});
 
+    const auto powerCore = entities.CreateEntity("eggo-box");
+    entities.AddComponent(powerCore, LocationComponent{{1000.0f, 0.0f}});
+    entities.AddComponent(
+        powerCore, SpriteComponent{1, {{0.0f, 0.0f}, 64.0f, 64.0f}, true});
+    entities.AddComponent(powerCore, Game::CollectibleComponent{
+        Game::CollectibleKind::PowerCore, 0.0f, 0.0f});
+
     const auto session = entities.CreateEntity("session");
     entities.AddComponent(session, SceneComponent{SceneMode::Playing});
-    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 1200});
+    Game::GameSessionComponent sessionData{};
+    sessionData.player = player;
+    sessionData.powerSnack = powerCore;
+    entities.AddComponent(session, sessionData);
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
     logic.Run(&engine);
@@ -272,8 +319,86 @@ void TestEnemiesWaitForPowerPickup() {
 
     entities.GetComponent<Game::PlayerComponent>(player).hasPowers = true;
     logic.Run(&engine);
+    Check(CountEnemies(entities) == 0,
+          "Enemies should not spawn while the Eggo box remains unconsumed");
+    entities.RemoveEntity(powerCore);
+    entities.GetComponent<Game::GameSessionComponent>(session).powerSnack =
+        EntityManager<TEST_COMPONENTS>::kNullComponent;
+    logic.Run(&engine);
     Check(CountEnemies(entities) == 2,
           "A combat zone should spawn enemies after the player unlocks powers");
+}
+
+void TestCollectiblesAndStoryGatedPortal() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{0.0f, 0.0f}, 32.0f, 32.0f};
+    entities.AddComponent(player, playerCollision);
+    entities.AddComponent(player, Game::PlayerComponent{1, 4});
+    entities.AddComponent(player, AnimationComponent{});
+
+    const auto portal = entities.CreateEntity("portal");
+    entities.AddComponent(portal, LocationComponent{{500.0f, 0.0f}});
+    entities.AddComponent(portal, SpriteComponent{1, {{0.0f, 0.0f}, 32.0f, 64.0f}, true});
+    entities.AddComponent(portal, AnimationComponent{});
+    entities.AddComponent(portal, Game::PortalComponent{});
+
+    const auto power = entities.CreateEntity("power");
+    const auto walkie = entities.CreateEntity("walkie");
+    const auto firstAid = entities.CreateEntity("first-aid");
+    const auto extraAid = entities.CreateEntity("extra-aid");
+    const auto compass = entities.CreateEntity("compass");
+    for (const auto collectible : {power, walkie, firstAid, extraAid, compass}) {
+        entities.AddComponent(collectible, LocationComponent{{0.0f, 0.0f}});
+        entities.AddComponent(
+            collectible, SpriteComponent{1, {{0.0f, 0.0f}, 64.0f, 64.0f}, true});
+    }
+    entities.AddComponent(power, Game::CollectibleComponent{
+        Game::CollectibleKind::PowerCore, 0.0f, 0.0f});
+    entities.AddComponent(walkie, Game::CollectibleComponent{
+        Game::CollectibleKind::WalkieTalkie, 0.0f, 0.0f});
+    entities.AddComponent(firstAid, Game::CollectibleComponent{
+        Game::CollectibleKind::FirstAid, 0.0f, 0.0f});
+    entities.AddComponent(extraAid, Game::CollectibleComponent{
+        Game::CollectibleKind::FirstAid, 0.0f, 0.0f});
+    entities.AddComponent(compass, Game::CollectibleComponent{
+        Game::CollectibleKind::Compass, 0.0f, 0.0f});
+
+    const auto regularZone = entities.CreateEntity("regular-zone");
+    const auto bossZone = entities.CreateEntity("boss-zone");
+    entities.AddComponent(regularZone, Game::CombatZoneComponent{
+        100.0f, 150.0f, 0, 0, 0, 0, true, true, false});
+    entities.AddComponent(bossZone, Game::CombatZoneComponent{
+        200.0f, 250.0f, 0, 0, 1, 0, true, true, true});
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    Game::GameSessionComponent sessionData{};
+    sessionData.player = player;
+    sessionData.powerSnack = power;
+    sessionData.portal = portal;
+    entities.AddComponent(session, sessionData);
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
+    logic.Run(&engine);
+
+    const auto& playerState = entities.GetComponent<Game::PlayerComponent>(player);
+    Check(playerState.hasPowers, "Walking into Eggos should unlock telekinetic powers");
+    Check(entities.GetComponent<Game::GameSessionComponent>(session).communicationEstablished,
+          "Picking up the walkie-talkie should establish communication");
+    Check(entities.GetComponent<Game::GameSessionComponent>(session).compassCollected,
+          "Picking up the compass should record the optional collectible");
+    Check(playerState.health == 5,
+          "A first-aid kit should restore one health point without exceeding the maximum");
+    Check(entities.IsValid(extraAid),
+          "A first-aid kit should remain when health is already at maximum");
+    Check(entities.GetComponent<Game::PortalComponent>(portal).active,
+          "The portal should activate only after all zones and story objectives are complete");
 }
 
 void TestLoopingAndOneShotAnimations() {
@@ -304,22 +429,100 @@ void TestLoopingAndOneShotAnimations() {
           "Non-looping animation should stop on its final frame");
 }
 
+template <std::size_t FrameCount>
+void RegisterStrip(SpriteManager& sprites, const std::string& path,
+                   unsigned int width, unsigned int height) {
+    for (std::size_t frame = 0; frame < FrameCount; ++frame) {
+        const auto left = static_cast<unsigned int>(frame) * width / FrameCount;
+        const auto right = static_cast<unsigned int>(frame + 1) * width / FrameCount;
+        static_cast<void>(sprites.RegisterTexture(
+            path, {{static_cast<float>(left), 0.0f},
+                   static_cast<float>(right - left), static_cast<float>(height)}));
+    }
+}
+
+void TestCustomAssetAtlasFits() {
+    sf::Context context;
+    SpriteManager sprites;
+    RegisterStrip<4>(sprites, "assets/player/eleven_idle.png", 512, 128);
+    RegisterStrip<6>(sprites, "assets/player/eleven_run.png", 768, 128);
+    RegisterStrip<4>(sprites, "assets/player/eleven_jump.png", 512, 128);
+    RegisterStrip<5>(sprites, "assets/player/eleven_attack.png", 640, 128);
+    RegisterStrip<4>(sprites, "assets/player/eleven_hurt.png", 512, 128);
+
+    RegisterStrip<6>(sprites, "assets/enemies/Demogorgan Run Cycle.png", 2172, 724);
+    RegisterStrip<5>(sprites, "assets/enemies/Demogorgan death.png", 1983, 793);
+    RegisterStrip<4>(sprites, "assets/enemies/vecna_idle.png", 768, 192);
+    RegisterStrip<5>(sprites, "assets/enemies/vecna_attack.png", 960, 192);
+    RegisterStrip<6>(sprites,
+        "assets/effects/Telekinetic Energy Projectile Sprite Sheet-1.png", 2172, 724);
+    RegisterStrip<6>(sprites,
+        "assets/effects/Neon Psychic Impact Sprite Sheet-3.png", 2172, 724);
+    RegisterStrip<8>(sprites, "assets/effects/portal.png", 2172, 724);
+
+    const std::array<std::pair<std::string, Rect>, 14> stillImages{{
+        {"assets/backgrounds/layer1_red_sky.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
+        {"assets/backgrounds/layer2_dead_forest.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
+        {"assets/backgrounds/layer3_foreground.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
+        {"assets/environment/ground (1).png", {{0.0f, 0.0f}, 1254.0f, 1254.0f}},
+        {"assets/environment/platform (1).png", {{0.0f, 0.0f}, 1774.0f, 887.0f}},
+        {"assets/environment/gate (1).png", {{0.0f, 0.0f}, 887.0f, 1774.0f}},
+        {"assets/effects/Glowing Crimson Spore Sprite-5.png",
+         {{0.0f, 0.0f}, 1261.0f, 1247.0f}},
+        {"assets/collectibles/Retro Eggo Waffles Box Sprite-1.png",
+         {{0.0f, 0.0f}, 1254.0f, 1254.0f}},
+        {"assets/collectibles/Retro Pixel-Art Walkie-Talkie-2.png",
+         {{0.0f, 0.0f}, 1254.0f, 1254.0f}},
+        {"assets/collectibles/Vintage Pixel Art First-Aid Kit-3.png",
+         {{0.0f, 0.0f}, 1254.0f, 1254.0f}},
+        {"assets/collectibles/compass.png", {{0.0f, 0.0f}, 1254.0f, 1254.0f}},
+        {"assets/environment/vines (1).png", {{0.0f, 0.0f}, 724.0f, 724.0f}},
+        {"assets/environment/vines (1).png", {{724.0f, 0.0f}, 724.0f, 724.0f}},
+        {"assets/environment/vines (1).png", {{1448.0f, 0.0f}, 724.0f, 724.0f}}
+    }};
+    for (const auto& [path, rect] : stillImages) {
+        const unsigned int maxDimension =
+            path.find("assets/backgrounds/") == 0 ? 1024U : 384U;
+        static_cast<void>(sprites.RegisterTexture(path, rect, maxDimension));
+    }
+
+    sprites.Finalize();
+    Check(sprites.GetTexture(0).getSize().x <= sf::Texture::getMaximumSize(),
+          "The packed custom-art atlas should fit the graphics device limit");
+}
+
 void TestShaderFilesLoad() {
     sf::Context context;
     SpriteManager sprites;
     const auto firstHeroFrame = sprites.RegisterTexture(
-        "assets/spritesheet-characters-default.png", {{0.0f, 0.0f}, 128.0f, 128.0f});
-    for (int frame = 1; frame < 8; ++frame) {
+        "assets/player/eleven_idle.png", {{0.0f, 0.0f}, 128.0f, 128.0f});
+    std::vector<SpriteID> frames{firstHeroFrame};
+    for (int frame = 1; frame < 4; ++frame) {
         const auto id = sprites.RegisterTexture(
-            "assets/spritesheet-characters-default.png",
-            {{0.0f, static_cast<float>(frame) * 128.0f}, 128.0f, 128.0f});
+            "assets/player/eleven_idle.png",
+            {{static_cast<float>(frame * 128), 0.0f}, 128.0f, 128.0f});
+        frames.push_back(id);
         const auto& rect = sprites.GetTextureRect(id);
-        const auto size = sprites.GetTexture(id).getSize();
-        Check(rect.position.y + rect.size.y <= static_cast<int>(size.y),
-              "Hero animation frames should fit in the shared sheet");
-        Check(&sprites.GetTexture(firstHeroFrame) == &sprites.GetTexture(id),
-              "Animation frames from one sheet should share the cached texture");
+        Check(rect.size.x > 0 && rect.size.y > 0,
+              "Hero frames should be packed into the atlas");
     }
+    const auto customFrame = sprites.RegisterTexture(
+        "assets/effects/Telekinetic Energy Projectile Sprite Sheet-1.png",
+        {{0.0f, 0.0f}, 362.0f, 724.0f});
+    sprites.Finalize();
+    const auto atlasSize = sprites.GetTexture(firstHeroFrame).getSize();
+    for (const auto id : frames) {
+        Check(&sprites.GetTexture(firstHeroFrame) == &sprites.GetTexture(id),
+              "Registered animation frames should share the atlas texture");
+        const auto& rect = sprites.GetTextureRect(id);
+        Check(rect.position.x + rect.size.x <= static_cast<int>(atlasSize.x) &&
+              rect.position.y + rect.size.y <= static_cast<int>(atlasSize.y),
+              "Packed frames should fit within the atlas");
+    }
+    Check(&sprites.GetTexture(customFrame) == &sprites.GetTexture(firstHeroFrame),
+          "Player and effect frames should share the same atlas");
+    Check(!sprites.GetTexture(firstHeroFrame).isSmooth(),
+          "The shared atlas should preserve crisp pixel art");
 
     ShaderManager shaders;
     const auto psychic = shaders.RegisterFragmentShader("assets/shaders/psychic_glow.frag");
@@ -333,7 +536,9 @@ int main() {
     TestConfigurableEnemyHitCounts();
     TestDashAvoidsContactDamage();
     TestEnemiesWaitForPowerPickup();
+    TestCollectiblesAndStoryGatedPortal();
     TestLoopingAndOneShotAnimations();
+    TestCustomAssetAtlasFits();
     TestShaderFilesLoad();
     return 0;
 }

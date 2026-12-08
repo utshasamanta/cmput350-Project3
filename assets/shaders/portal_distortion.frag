@@ -6,13 +6,14 @@ void main() {
     vec2 centered = uv - vec2(0.5, 0.5);
     float angle = atan(centered.y, centered.x);
     float radius = length(centered);
-    float wave = 0.025 * sin(angle * 7.0 + time * 3.0);
-    float ringRadius = 0.31 + wave;
+    vec2 distortion = centered * (0.012 * sin(angle * 6.0 + time * 3.0));
+    distortion += vec2(0.004 * sin(time * 4.0 + uv.y * 18.0), 0.0);
+    vec4 texel = texture2D(texture, uv + distortion) * gl_Color;
+    float pulse = 0.76 + 0.24 * sin(time * 5.0);
+    float ringRadius = 0.31 + 0.018 * sin(angle * 7.0 + time * 3.0);
     float ring = 1.0 - smoothstep(0.025, 0.075, abs(radius - ringRadius));
-    float core = 1.0 - smoothstep(0.03, 0.30, radius);
-    vec3 color = mix(vec3(0.18, 0.55, 1.0), vec3(0.78, 0.24, 1.0),
-                     0.5 + 0.5 * sin(angle * 2.0 + time * 2.0));
-    float alpha = max(ring, core * 0.18);
-    gl_FragColor = vec4(color * gl_Color.rgb,
-                        alpha * gl_Color.a * (0.78 + 0.22 * sin(time * 5.0)));
+    vec3 red = mix(vec3(0.48, 0.025, 0.09), vec3(1.0, 0.20, 0.34),
+                   0.5 + 0.5 * sin(angle * 2.0 + time * 2.0));
+    vec3 color = mix(texel.rgb, red, 0.30 + 0.35 * ring);
+    gl_FragColor = vec4(color * pulse, texel.a * pulse);
 }

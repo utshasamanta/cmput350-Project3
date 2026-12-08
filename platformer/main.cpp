@@ -1,8 +1,14 @@
 #include <fstream>
+#include <algorithm>
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <limits>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <random>
 
 #include "CameraSystem.h"
 #include "CollisionComponent.h"
@@ -38,7 +44,7 @@ std::string gResourcePath = "assets/";
         ECSEngine::AnimationComponent, ECSEngine::SceneComponent, Game::PlayerComponent,        \
         Game::EnemyComponent, Game::ProjectileComponent, Game::CollectibleComponent,            \
         Game::GateComponent, Game::CombatZoneComponent, Game::PortalComponent,                  \
-        Game::ParticleComponent, Game::GameSessionComponent
+        Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent
 using Engine = ECSEngine::ECSEngine<COMPONENTS>;
 
 struct TileDefinition {
@@ -87,12 +93,13 @@ void LoadMap(Engine& engine, const std::string& path, const std::string& file) {
         float sourceWidth;
         float sourceHeight;
 
-        entry >> symbol >> textureFile >> sourceX >> sourceY >> sourceWidth >> sourceHeight;
+        entry >> symbol >> std::quoted(textureFile) >> sourceX >> sourceY >> sourceWidth >>
+            sourceHeight;
 
         TileDefinition definition{};
 
         definition.spriteID = sprites.RegisterTexture(
-            path + textureFile, {{sourceX, sourceY}, sourceWidth, sourceHeight});
+            path + textureFile, {{sourceX, sourceY}, sourceWidth, sourceHeight}, 384U);
 
         definition.spriteBounds = {{0.0f, 0.0f}, sourceWidth, sourceHeight};
 
@@ -124,16 +131,6 @@ void LoadMap(Engine& engine, const std::string& path, const std::string& file) {
     mapHeader >> mapWord >> originWord >> originX >> originY >> tileWord >> tileWidth >>
         tileHeight >> sizeWord >> mapWidth >> mapHeight;
 
-    // Star image used by the S spawner.
-    ECSEngine::SpriteID starSpriteID = 0;
-
-    if (dictionaryType == 2) {
-        starSpriteID = sprites.RegisterTexture(
-            path + "spritesheet-tiles-default.png",
-            {{640.0f, 320.0f}, 64.0f, 64.0f}
-        );
-    }
-
     // Read the grid.
     for (std::size_t row = 0; row < mapHeight; ++row) {
         std::getline(input, line);
@@ -157,7 +154,8 @@ void LoadMap(Engine& engine, const std::string& path, const std::string& file) {
 
             entities.AddComponent(entity, ECSEngine::LocationComponent{{x, y}});
 
-            ECSEngine::SpriteComponent tileSprite{tile.spriteID, tile.spriteBounds, true};
+            ECSEngine::SpriteComponent tileSprite{
+                tile.spriteID, {{0.0f, 0.0f}, tileWidth, tileHeight}, true};
             if (dictionaryType == 1) {
                 tileSprite.layer = row < 2 ? -24 : (row == 2 ? -23 : -22);
                 tileSprite.parallaxFactor = row < 2 ? 0.12f : (row == 2 ? 0.3f : 0.48f);
@@ -183,56 +181,92 @@ void LoadMap(Engine& engine, const std::string& path, const std::string& file) {
                 entities.AddComponent(entity, collision);
             }
 
-            if (dictionaryType == 2 && symbol == 'S') {
-                ECSEngine::SpawnComponent spawner{};
-
-                spawner.entityID = entity;
-                spawner.spawnType = "star";
-                spawner.spawnTextureID = starSpriteID;
-                spawner.timeToNextSpawn = 120;
-                spawner.timeBetweenSpawns = 120;
-                spawner.totalSpawns = -1;  // Keep spawning throughout the game.
-
-                entities.AddComponent(entity, spawner);
-            }
         }
     }
+}
+
+template <std::size_t FrameCount>
+std::array<ECSEngine::SpriteID, FrameCount> RegisterHorizontalStrip(
+    ECSEngine::SpriteManager& sprites, const std::string& path, unsigned int width,
+    unsigned int height) {
+    std::array<ECSEngine::SpriteID, FrameCount> frames{};
+    for (std::size_t frame = 0; frame < FrameCount; ++frame) {
+        const auto left = static_cast<unsigned int>(frame) * width / FrameCount;
+        const auto right = static_cast<unsigned int>(frame + 1) * width / FrameCount;
+        frames[frame] = sprites.RegisterTexture(
+            path, {{static_cast<float>(left), 0.0f}, static_cast<float>(right - left),
+                   static_cast<float>(height)});
+    }
+    return frames;
 }
 
 Game::GameAssets RegisterGameAssets(Engine& engine) {
     auto& sprites = engine.GetSpriteManager();
     Game::GameAssets assets;
-    const std::string characters = gResourcePath + "spritesheet-characters-default.png";
-    const std::string enemies = gResourcePath + "spritesheet-enemies-default.png";
-    const std::string tiles = gResourcePath + "spritesheet-tiles-default.png";
+    assets.idleFrames = RegisterHorizontalStrip<4>(
+        sprites, gResourcePath + "player/eleven_idle.png", 512, 128);
+    assets.runningFrames = RegisterHorizontalStrip<6>(
+        sprites, gResourcePath + "player/eleven_run.png", 768, 128);
+    assets.jumpingFrames = RegisterHorizontalStrip<4>(
+        sprites, gResourcePath + "player/eleven_jump.png", 512, 128);
+    assets.attackFrames = RegisterHorizontalStrip<5>(
+        sprites, gResourcePath + "player/eleven_attack.png", 640, 128);
+    assets.damageFrames = RegisterHorizontalStrip<4>(
+        sprites, gResourcePath + "player/eleven_hurt.png", 512, 128);
 
-    assets.idleFrames[0] =
-        sprites.RegisterTexture(characters, {{0.0f, 640.0f}, 128.0f, 128.0f});
-    for (std::size_t frame = 0; frame < assets.runningFrames.size(); ++frame) {
-        assets.runningFrames[frame] = sprites.RegisterTexture(
-            characters, {{0.0f, static_cast<float>(frame) * 128.0f}, 128.0f, 128.0f});
+    assets.enemyRunFrames = RegisterHorizontalStrip<6>(
+        sprites, gResourcePath + "enemies/Demogorgan Run Cycle.png", 2172, 724);
+    assets.enemyDeathFrames = RegisterHorizontalStrip<5>(
+        sprites, gResourcePath + "enemies/Demogorgan death.png", 1983, 793);
+    assets.bossIdleFrames = RegisterHorizontalStrip<4>(
+        sprites, gResourcePath + "enemies/vecna_idle.png", 768, 192);
+    assets.bossAttackFrames = RegisterHorizontalStrip<5>(
+        sprites, gResourcePath + "enemies/vecna_attack.png", 960, 192);
+    assets.projectileFrames = RegisterHorizontalStrip<6>(
+        sprites, gResourcePath + "effects/Telekinetic Energy Projectile Sprite Sheet-1.png",
+        2172, 724);
+    assets.impactFrames = RegisterHorizontalStrip<6>(
+        sprites, gResourcePath + "effects/Neon Psychic Impact Sprite Sheet-3.png", 2172, 724);
+    assets.portalFrames = RegisterHorizontalStrip<8>(
+        sprites, gResourcePath + "effects/portal.png", 2172, 724);
+    assets.backgroundLayers[0] = sprites.RegisterTexture(
+        gResourcePath + "backgrounds/layer1_red_sky.png",
+        {{0.0f, 0.0f}, 1536.0f, 512.0f}, 1024U);
+    assets.backgroundLayers[1] = sprites.RegisterTexture(
+        gResourcePath + "backgrounds/layer2_dead_forest.png",
+        {{0.0f, 0.0f}, 1536.0f, 512.0f}, 1024U);
+    assets.backgroundLayers[2] = sprites.RegisterTexture(
+        gResourcePath + "backgrounds/layer3_foreground.png",
+        {{0.0f, 0.0f}, 1536.0f, 512.0f}, 1024U);
+    assets.groundSprite = sprites.RegisterTexture(
+        gResourcePath + "environment/ground (1).png",
+        {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
+    assets.platformSprite = sprites.RegisterTexture(
+        gResourcePath + "environment/platform (1).png",
+        {{0.0f, 0.0f}, 1774.0f, 887.0f}, 384U);
+    assets.gateSprite = sprites.RegisterTexture(
+        gResourcePath + "environment/gate (1).png",
+        {{0.0f, 0.0f}, 887.0f, 1774.0f}, 384U);
+    for (std::size_t frame = 0; frame < assets.vineSprites.size(); ++frame) {
+        assets.vineSprites[frame] = sprites.RegisterTexture(
+            gResourcePath + "environment/vines (1).png",
+            {{static_cast<float>(frame) * 724.0f, 0.0f}, 724.0f, 724.0f}, 384U);
     }
-    for (std::size_t frame = 0; frame < assets.jumpingFrames.size(); ++frame) {
-        assets.jumpingFrames[frame] = sprites.RegisterTexture(
-            characters, {{0.0f, static_cast<float>(6 + frame) * 128.0f}, 128.0f, 128.0f});
-    }
-    for (std::size_t frame = 0; frame < assets.attackFrames.size(); ++frame) {
-        assets.attackFrames[frame] = sprites.RegisterTexture(
-            characters, {{0.0f, static_cast<float>(4 + frame) * 128.0f}, 128.0f, 128.0f});
-    }
-    for (std::size_t frame = 0; frame < assets.damageFrames.size(); ++frame) {
-        assets.damageFrames[frame] = sprites.RegisterTexture(
-            characters, {{0.0f, static_cast<float>(6 + frame) * 128.0f}, 128.0f, 128.0f});
-    }
-
-    for (std::size_t frame = 0; frame < assets.projectileFrames.size(); ++frame) {
-        assets.projectileFrames[frame] = sprites.RegisterTexture(
-            enemies, {{384.0f, static_cast<float>(frame) * 64.0f}, 64.0f, 64.0f});
-    }
-    assets.enemySprite = sprites.RegisterTexture(enemies, {{320.0f, 0.0f}, 64.0f, 64.0f});
-    assets.bossSprite = sprites.RegisterTexture(enemies, {{384.0f, 0.0f}, 64.0f, 64.0f});
-    assets.snackSprite = sprites.RegisterTexture(tiles, {{640.0f, 320.0f}, 64.0f, 64.0f});
-    assets.portalSprite = assets.projectileFrames[0];
+    assets.sporeSprite = sprites.RegisterTexture(
+        gResourcePath + "effects/Glowing Crimson Spore Sprite-5.png",
+        {{0.0f, 0.0f}, 1261.0f, 1247.0f}, 384U);
+    assets.powerCoreSprite = sprites.RegisterTexture(
+        gResourcePath + "collectibles/Retro Eggo Waffles Box Sprite-1.png",
+        {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
+    assets.walkieTalkieSprite = sprites.RegisterTexture(
+        gResourcePath + "collectibles/Retro Pixel-Art Walkie-Talkie-2.png",
+        {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
+    assets.firstAidSprite = sprites.RegisterTexture(
+        gResourcePath + "collectibles/Vintage Pixel Art First-Aid Kit-3.png",
+        {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
+    assets.compassSprite = sprites.RegisterTexture(
+        gResourcePath + "collectibles/compass.png",
+        {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
     assets.projectileShader = engine.GetShaderManager().RegisterFragmentShader(
         gResourcePath + "shaders/psychic_glow.frag");
     assets.portalShader = engine.GetShaderManager().RegisterFragmentShader(
@@ -244,7 +278,7 @@ ECSEngine::EntityID CreateGate(ECSEngine::EntityManager<COMPONENTS>& entities,
                                ECSEngine::SpriteID spriteID, float x) {
     const auto id = entities.CreateEntity("gate");
     entities.AddComponent(id, ECSEngine::LocationComponent{{x, 576.0f}});
-    ECSEngine::SpriteComponent sprite{spriteID, {{0.0f, 0.0f}, 32.0f, 256.0f}, true};
+    ECSEngine::SpriteComponent sprite{spriteID, {{-32.0f, 0.0f}, 128.0f, 256.0f}, true};
     sprite.layer = 3;
     sprite.tint = sf::Color(255, 255, 255, 0);
     entities.AddComponent(id, sprite);
@@ -256,11 +290,104 @@ void CreateCombatZone(ECSEngine::EntityManager<COMPONENTS>& entities,
                       ECSEngine::SpriteID gateSprite, int zoneIndex,
                       float startX, float endX, bool bossZone) {
     const auto zoneID = entities.CreateEntity("combat-zone");
-    const auto leftGate = CreateGate(entities, gateSprite, startX - 50.0f);
-    const auto rightGate = CreateGate(entities, gateSprite, endX + 30.0f);
+    const auto leftGate = CreateGate(entities, gateSprite, startX - 32.0f);
+    const auto rightGate = CreateGate(entities, gateSprite, endX - 32.0f);
     entities.AddComponent(zoneID, Game::CombatZoneComponent{
                                       startX, endX, leftGate, rightGate, zoneIndex,
                                       0, false, false, bossZone});
+}
+
+void CreateParallaxLayers(ECSEngine::EntityManager<COMPONENTS>& entities,
+                          const Game::GameAssets& assets) {
+    constexpr std::array<float, 3> factors{0.2f, 0.5f, 0.8f};
+    constexpr std::array<int, 3> layers{-30, -29, -28};
+    constexpr float tileWidth = 2304.0f;
+    for (std::size_t layer = 0; layer < factors.size(); ++layer) {
+        for (int repeat = -2; repeat <= 4; ++repeat) {
+            const auto id = entities.CreateEntity("parallax-background");
+            entities.AddComponent(id, ECSEngine::LocationComponent{
+                {static_cast<float>(repeat) * tileWidth, 640.0f * factors[layer] - 384.0f}});
+            ECSEngine::SpriteComponent sprite{
+                assets.backgroundLayers[layer], {{0.0f, 0.0f}, tileWidth, 768.0f}, true};
+            sprite.layer = layers[layer];
+            sprite.parallaxFactor = factors[layer];
+            entities.AddComponent(id, sprite);
+        }
+    }
+}
+
+void CreateEnvironmentArt(ECSEngine::EntityManager<COMPONENTS>& entities,
+                          const Game::GameAssets& assets) {
+    for (const float x : {640.0f, 1280.0f}) {
+        const auto id = entities.CreateEntity("custom-platform");
+        entities.AddComponent(id, ECSEngine::LocationComponent{{x, 534.0f}});
+        ECSEngine::SpriteComponent sprite{
+            assets.platformSprite, {{0.0f, 0.0f}, 640.0f, 320.0f}, true};
+        sprite.layer = 1;
+        entities.AddComponent(id, sprite);
+    }
+    const auto lowerPlatform = entities.CreateEntity("custom-platform");
+    entities.AddComponent(lowerPlatform, ECSEngine::LocationComponent{{960.0f, 620.0f}});
+    ECSEngine::SpriteComponent lowerSprite{
+        assets.platformSprite, {{0.0f, 0.0f}, 512.0f, 256.0f}, true};
+    lowerSprite.layer = 1;
+    entities.AddComponent(lowerPlatform, lowerSprite);
+
+    const std::array<ECSEngine::Point2D, 5> vinePositions{{
+        {180.0f, 380.0f}, {420.0f, 500.0f}, {1850.0f, 355.0f},
+        {2510.0f, 420.0f}, {3400.0f, 340.0f}}};
+    for (std::size_t index = 0; index < vinePositions.size(); ++index) {
+        const auto id = entities.CreateEntity("decorative-vines");
+        entities.AddComponent(id, ECSEngine::LocationComponent{vinePositions[index]});
+        ECSEngine::SpriteComponent sprite{
+            assets.vineSprites[index % assets.vineSprites.size()],
+            {{0.0f, 0.0f}, 240.0f, 240.0f}, true};
+        sprite.layer = -2;
+        entities.AddComponent(id, sprite);
+    }
+}
+
+ECSEngine::EntityID CreateCollectible(
+    ECSEngine::EntityManager<COMPONENTS>& entities, const std::string& name,
+    ECSEngine::SpriteID spriteID, Game::CollectibleKind kind,
+    ECSEngine::Point2D position, float phase) {
+    const auto id = entities.CreateEntity(name);
+    entities.AddComponent(id, ECSEngine::LocationComponent{position});
+    ECSEngine::SpriteComponent sprite{
+        spriteID, {{0.0f, 0.0f}, 64.0f, 64.0f}, true};
+    sprite.layer = 6;
+    entities.AddComponent(id, sprite);
+    entities.AddComponent(id, Game::CollectibleComponent{kind, position.y, phase});
+    return id;
+}
+
+void CreateSpores(ECSEngine::EntityManager<COMPONENTS>& entities,
+                  const Game::GameAssets& assets) {
+    std::mt19937 generator(350);
+    std::uniform_real_distribution<float> xPosition(0.0f, 4500.0f);
+    std::uniform_real_distribution<float> yPosition(100.0f, 740.0f);
+    std::uniform_real_distribution<float> size(10.0f, 24.0f);
+    std::uniform_real_distribution<float> phase(0.0f, 100.0f);
+    std::uniform_real_distribution<float> drift(-0.2f, 0.2f);
+    std::uniform_int_distribution<int> lifetime(180, 600);
+    std::uniform_int_distribution<int> alpha(90, 190);
+    for (int index = 0; index < 36; ++index) {
+        const auto id = entities.CreateEntity("upside-down-spore");
+        const float baseY = yPosition(generator);
+        const float animationPhase = phase(generator);
+        const int life = lifetime(generator);
+        entities.AddComponent(id, ECSEngine::LocationComponent{
+            {xPosition(generator), baseY}});
+        ECSEngine::SpriteComponent sprite{
+            assets.sporeSprite,
+            {{0.0f, 0.0f}, size(generator), size(generator)}, true};
+        sprite.layer = -10;
+        sprite.tint = sf::Color(220, 180, 255,
+                                static_cast<std::uint8_t>(alpha(generator)));
+        entities.AddComponent(id, sprite);
+        entities.AddComponent(id, Game::SporeComponent{
+            animationPhase, drift(generator), baseY, life, life});
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -273,7 +400,7 @@ int main(int argc, char* argv[]) {
     if (!gResourcePath.empty() && gResourcePath.back() != '/') {
         gResourcePath += '/';
     }
-    Engine engine(1024, 768, "Rift Runner");
+    Engine engine(1024, 768, "The Upside Down");
 
     engine.GetWindowManager().GetWindow()->setFramerateLimit(60);
 
@@ -284,16 +411,23 @@ int main(int argc, char* argv[]) {
     sounds.RegisterSound(gResourcePath + "footstep_grass_003.ogg", "land");
     sounds.RegisterSound(gResourcePath + "sfx_gem.ogg", "collect");
     sounds.RegisterSound(gResourcePath + "footstep_snow_001.ogg", "wall");
+    sounds.RegisterSound(gResourcePath + "Stranger_Things_-_Stranger_Things_-_Original_Soundtrack_Vol._1_(mp3.pm).ogg", "backgroundMusic");
+    sounds.GetSound("backgroundMusic").setLooping(true);
+    sounds.GetSound("backgroundMusic").setVolume(20.f);
+    sounds.GetSound("backgroundMusic").play();
 
-    // Load maps
-    LoadMap(engine, gResourcePath, "sky.map");
+    // Load the custom environment map; the sky map used the professor's art.
     LoadMap(engine, gResourcePath, "world.map");
-    const auto assets = RegisterGameAssets(engine);
+    auto assets = RegisterGameAssets(engine);
+    engine.GetSpriteManager().Finalize();
 
-    // Place player
     auto& entityManager = engine.GetEntityManager();
+    CreateParallaxLayers(entityManager, assets);
+    CreateEnvironmentArt(entityManager, assets);
+    CreateSpores(entityManager, assets);
+
     auto player = entityManager.CreateEntity("player");
-    entityManager.AddComponent(player, ECSEngine::LocationComponent{{700.0f, 640.0f}});
+    entityManager.AddComponent(player, ECSEngine::LocationComponent{{700.0f, 520.0f}});
     entityManager.AddComponent(player, ECSEngine::MovementComponent{{0.0f, 0.0f}});
     ECSEngine::SpriteComponent playerSprite{
         assets.idleFrames[0], {{0.0f, 0.0f}, 128.0f, 128.0f}, true};
@@ -308,7 +442,7 @@ int main(int argc, char* argv[]) {
     playerCollision.previousCollisionBox = {
         {
             700.0f + playerCollision.collisionBox.topLeft.x,
-            640.0f + playerCollision.collisionBox.topLeft.y
+            520.0f + playerCollision.collisionBox.topLeft.y
         },
         playerCollision.collisionBox.width,
         playerCollision.collisionBox.height
@@ -316,65 +450,51 @@ int main(int argc, char* argv[]) {
 
     entityManager.AddComponent(player, playerCollision);
     entityManager.AddComponent(player, ECSEngine::InputComponent{player});
-    entityManager.AddComponent(player, ECSEngine::RespawnComponent{{700.0f, 640.0f}});
+    entityManager.AddComponent(player, ECSEngine::RespawnComponent{{700.0f, 520.0f}});
     entityManager.AddComponent(player, ECSEngine::CameraFollower{player});
     entityManager.AddComponent(player, Game::PlayerComponent{});
-    ECSEngine::AnimationComponent playerAnimation;
-    playerAnimation.frames[0] = assets.idleFrames[0];
-    entityManager.AddComponent(player, playerAnimation);
+    entityManager.AddComponent(player, ECSEngine::AnimationComponent{});
+    Game::SetAnimation(entityManager, player, assets, Game::AnimationState::Idle, true);
 
-    // Place one collectible outside the left wall for wall-jump testing.
-    const auto starSprite = engine.GetSpriteManager().RegisterTexture(
-        gResourcePath + "spritesheet-tiles-default.png", {{640.0f, 320.0f}, 64.0f, 64.0f});
-    ECSEngine::CreateStar(entityManager, {512.0f, 256.0f}, {0.0f, 0.0f}, starSprite);
+    const auto snack = CreateCollectible(
+        entityManager, "eggo-box", assets.powerCoreSprite,
+        Game::CollectibleKind::PowerCore, {930.0f, 616.0f}, 0.3f);
+    CreateCollectible(entityManager, "walkie-talkie", assets.walkieTalkieSprite,
+                      Game::CollectibleKind::WalkieTalkie, {2220.0f, 616.0f}, 1.8f);
+    CreateCollectible(entityManager, "first-aid-kit", assets.firstAidSprite,
+                      Game::CollectibleKind::FirstAid, {1430.0f, 616.0f}, 3.2f);
+    CreateCollectible(entityManager, "compass", assets.compassSprite,
+                      Game::CollectibleKind::Compass, {2580.0f, 616.0f}, 4.1f);
 
-    const auto snack = entityManager.CreateEntity("power-core");
-    entityManager.AddComponent(snack, ECSEngine::LocationComponent{{930.0f, 640.0f}});
-    ECSEngine::SpriteComponent snackSprite{
-        assets.snackSprite, {{0.0f, 0.0f}, 48.0f, 48.0f}, true};
-    snackSprite.layer = 6;
-    entityManager.AddComponent(snack, snackSprite);
-    entityManager.AddComponent(snack, Game::CollectibleComponent{true});
-
-    const auto gateSprite = engine.GetSpriteManager().RegisterTexture(
-        gResourcePath + "spritesheet-tiles-default.png", {{192.0f, 192.0f}, 64.0f, 64.0f});
-    CreateCombatZone(entityManager, gateSprite, 0, 1200.0f, 1700.0f, false);
-    CreateCombatZone(entityManager, gateSprite, 1, 1950.0f, 2450.0f, false);
-    CreateCombatZone(entityManager, gateSprite, 2, 2700.0f, 3250.0f, true);
+    CreateCombatZone(entityManager, assets.gateSprite, 0, 1200.0f, 1700.0f, false);
+    CreateCombatZone(entityManager, assets.gateSprite, 1, 1950.0f, 2450.0f, false);
+    CreateCombatZone(entityManager, assets.gateSprite, 2, 2700.0f, 3250.0f, true);
 
     const auto portal = entityManager.CreateEntity("rift-portal");
-    entityManager.AddComponent(portal, ECSEngine::LocationComponent{{3860.0f, 600.0f}});
+    entityManager.AddComponent(portal, ECSEngine::LocationComponent{{3860.0f, 404.0f}});
     ECSEngine::SpriteComponent portalSprite{
-        assets.portalSprite, {{0.0f, 0.0f}, 180.0f, 192.0f}, true};
+        assets.portalFrames[0], {{0.0f, 0.0f}, 160.0f, 428.0f}, true};
     portalSprite.layer = 4;
     portalSprite.shaderID = assets.portalShader;
     portalSprite.tint = sf::Color(255, 255, 255, 90);
     entityManager.AddComponent(portal, portalSprite);
+    ECSEngine::AnimationComponent portalAnimation;
+    std::copy(assets.portalFrames.begin(), assets.portalFrames.end(),
+              portalAnimation.frames.begin());
+    portalAnimation.frameCount = assets.portalFrames.size();
+    portalAnimation.ticksPerFrame = 5;
+    portalAnimation.loop = true;
+    portalAnimation.playing = false;
+    entityManager.AddComponent(portal, portalAnimation);
     entityManager.AddComponent(portal, Game::PortalComponent{false});
 
     const auto session = entityManager.CreateEntity("game-session");
     entityManager.AddComponent(session, ECSEngine::SceneComponent{});
-    entityManager.AddComponent(session, Game::GameSessionComponent{player, snack, portal, 0});
-
-    // The sheet stores 9 through 0 down column 13.
-    ECSEngine::ScoreComponent score{};
-    for (int digit = 0; digit < 10; ++digit) {
-        score.digitTextureID[digit] = engine.GetSpriteManager().RegisterTexture(
-            gResourcePath + "spritesheet-tiles-default.png",
-            {{832.0f, static_cast<float>((13 - digit) * 64)}, 64.0f, 64.0f});
-    }
-    for (int digit = 0; digit < 3; ++digit) {
-        const auto id = entityManager.CreateEntity("score-digit");
-        score.digitID[digit] = id;
-        entityManager.AddComponent(id, ECSEngine::LocationComponent{
-                                           {844.0f + digit * 48.0f, 16.0f}});
-        ECSEngine::SpriteComponent digitSprite{
-            score.digitTextureID[0], {{0.0f, 0.0f}, 48.0f, 48.0f}, false};
-        digitSprite.layer = 30;
-        entityManager.AddComponent(id, digitSprite);
-    }
-    const auto scoreEntity = entityManager.CreateEntity("score");
-    entityManager.AddComponent(scoreEntity, score);
+    Game::GameSessionComponent sessionData{};
+    sessionData.player = player;
+    sessionData.powerSnack = snack;
+    sessionData.portal = portal;
+    entityManager.AddComponent(session, sessionData);
 
     const auto camera = entityManager.CreateEntity("camera");
     entityManager.AddComponent(camera, ECSEngine::CameraComponent{
@@ -393,7 +513,6 @@ int main(int argc, char* argv[]) {
     sm.AddSystem(std::make_unique<ECSEngine::CollisionSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::AnimationSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<Game::GameLogicSystem<COMPONENTS>>(assets, Game::GameBalance{}));
-    sm.AddSystem(std::make_unique<ECSEngine::ScoreSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::CameraSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::SpriteSystem<COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::SpawnSystem<COMPONENTS>>());

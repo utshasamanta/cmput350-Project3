@@ -8,7 +8,7 @@
 namespace ECSEngine {
 
 struct AnimationComponent {
-    std::array<SpriteID, 6> frames{};
+    std::array<SpriteID, 8> frames{};
     std::size_t frameCount{1};
     std::size_t currentFrame{0};
     int ticksPerFrame{5};
