@@ -458,13 +458,13 @@ int main(int argc, char* argv[]) {
 
     const auto snack = CreateCollectible(
         entityManager, "eggo-box", assets.powerCoreSprite,
-        Game::CollectibleKind::PowerCore, {930.0f, 616.0f}, 0.3f);
+        Game::CollectibleKind::PowerCore, {930.0f, 568.0f}, 0.3f);
     CreateCollectible(entityManager, "walkie-talkie", assets.walkieTalkieSprite,
-                      Game::CollectibleKind::WalkieTalkie, {2220.0f, 616.0f}, 1.8f);
+                      Game::CollectibleKind::WalkieTalkie, {2220.0f, 568.0f}, 1.8f);
     CreateCollectible(entityManager, "first-aid-kit", assets.firstAidSprite,
-                      Game::CollectibleKind::FirstAid, {1430.0f, 616.0f}, 3.2f);
+                      Game::CollectibleKind::FirstAid, {1430.0f, 568.0f}, 3.2f);
     CreateCollectible(entityManager, "compass", assets.compassSprite,
-                      Game::CollectibleKind::Compass, {2580.0f, 616.0f}, 4.1f);
+                      Game::CollectibleKind::Compass, {2580.0f, 568.0f}, 4.1f);
 
     CreateCombatZone(entityManager, assets.gateSprite, 0, 1200.0f, 1700.0f, false);
     CreateCombatZone(entityManager, assets.gateSprite, 1, 1950.0f, 2450.0f, false);
