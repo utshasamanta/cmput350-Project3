@@ -131,7 +131,6 @@ struct GameAssets {
     ECSEngine::SpriteID firstAidSprite{0};
     ECSEngine::SpriteID compassSprite{0};
     ECSEngine::SpriteID sporeSprite{0};
-    ECSEngine::SpriteID groundSprite{0};
     ECSEngine::SpriteID platformSprite{0};
     ECSEngine::SpriteID gateSprite{0};
     ECSEngine::ShaderID projectileShader{ECSEngine::kNoShader};
