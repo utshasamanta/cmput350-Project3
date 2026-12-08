@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <type_traits>
 #include <utility>
 
 #include "CameraComponent.h"
@@ -99,13 +98,9 @@ public:
                 if (staticCollision.oneWay) {
                     const float previousBottom = dynamicCollision.previousCollisionBox.topLeft.y +
                                                  dynamicCollision.previousCollisionBox.height;
-                    bool droppingThrough = false;
-                    if constexpr ((std::is_same_v<InputComponent, Components> || ...)) {
-                        droppingThrough =
-                            entities.template HasComponent<InputComponent>(dynamicID) &&
-                            entities.template GetComponent<InputComponent>(dynamicID)
-                                    .dropThroughFrames > 0;
-                    }
+                    // AI-assisted: only entities with input can request a drop-through.
+                    const auto* input = entities.template FindComponent<InputComponent>(dynamicID);
+                    const bool droppingThrough = input != nullptr && input->dropThroughFrames > 0;
                     if (droppingThrough || previousBottom > staticBox.topLeft.y) {
                         continue;
                     }

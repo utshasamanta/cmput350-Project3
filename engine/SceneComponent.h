@@ -1,7 +1,5 @@
 #pragma once
 
-#include <type_traits>
-
 #include "EntityManager.h"
 
 namespace ECSEngine {
@@ -14,13 +12,15 @@ struct SceneComponent {
 
 template <typename... Components>
 bool IsGameplayActive(EntityManager<Components...>& entities) {
-    if constexpr ((std::is_same_v<SceneComponent, Components> || ...)) {
-        for (const Entity& entity : entities) {
-            const EntityID id = entity.GetID();
-            if (entities.IsValid(id) && entities.template HasComponent<SceneComponent>(id)) {
-                return entities.template GetComponent<SceneComponent>(id).mode ==
-                       SceneMode::Playing;
-            }
+    // AI-assisted: a scene with no SceneComponent runs normally.
+    if (!EntityManager<Components...>::template SupportsComponent<SceneComponent>()) {
+        return true;
+    }
+
+    for (const Entity& entity : entities) {
+        const auto* scene = entities.template FindComponent<SceneComponent>(entity.GetID());
+        if (scene != nullptr) {
+            return scene->mode == SceneMode::Playing;
         }
     }
     return true;

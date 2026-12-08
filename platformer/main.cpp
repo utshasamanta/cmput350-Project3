@@ -312,8 +312,9 @@ Game::GameAssets RegisterGameAssets(ECSEngine::SpriteManager& sprites,
         {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
     assets.projectileShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/psychic_glow.frag");
+    // AI-assisted: give the portal shader the atlas bounds of its current animation frame.
     assets.portalShader = shaders.RegisterFragmentShader(
-        gResourcePath + "shaders/portal_distortion.frag", false);
+        gResourcePath + "shaders/portal_distortion.frag", ECSEngine::ShaderTextureMode::SpriteRegion);
     return assets;
 }
 

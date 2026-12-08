@@ -7,6 +7,8 @@
 #include "GameComponents.h"
 #include "GameSystems.h"
 #include "InputSystem.h"
+#include "MovementSystem.h"
+#include <SFML/Graphics/RenderTexture.hpp>
 #include <SFML/Window/Context.hpp>
 
 using namespace ECSEngine;
@@ -389,6 +391,51 @@ void TestVecnaChasesAndHitsHarder() {
     Check(entities.GetComponent<Game::PlayerComponent>(player).health ==
               5 - balance.bossContactDamage,
           "Vecna should deal his configured contact damage");
+}
+
+void TestVecnaSettlesBelowPlatform() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{3040.0f, 328.0f}});
+    entities.AddComponent(player, MovementComponent{});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    entities.AddComponent(player, AnimationComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+    entities.AddComponent(player, playerCollision);
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
+
+    Game::GameAssets assets;
+    Game::GameBalance balance;
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, balance);
+    MovementSystem<TEST_COMPONENTS> movement;
+    AnimationSystem<TEST_COMPONENTS> animation;
+    const auto boss = Game::CreateEnemy(
+        entities, assets, balance, {3001.5f, 446.0f}, 2, Game::kNoZone, true);
+
+    logic.Run(&engine, &engine);
+    Check(entities.GetComponent<MovementComponent>(boss).velocity.x == -1.5f,
+          "Vecna should slow down as his center lines up with Eleven's");
+    for (int frame = 0; frame < 120; ++frame) {
+        movement.Run(&engine, &engine);
+        animation.Run(&engine, &engine);
+        logic.Run(&engine, &engine);
+        Check(entities.GetComponent<LocationComponent>(boss).loc.x == 3000.0f &&
+                  entities.GetComponent<SpriteComponent>(boss).flipHorizontal,
+              "Vecna should settle in place and keep facing left under the platform");
+        Check(!entities.GetComponent<Game::EnemyComponent>(boss).attacking,
+              "Vecna should not swing when Eleven is above his reach");
+    }
+
+    entities.GetComponent<LocationComponent>(player).loc.y = 520.0f;
+    logic.Run(&engine, &engine);
+    Check(entities.GetComponent<Game::EnemyComponent>(boss).attacking,
+          "Vecna should swing when Eleven returns to his height");
 }
 
 void TestBossSpawnsAtPlayerFeet() {
@@ -779,10 +826,16 @@ void TestShaderFilesLoad() {
     const auto customFrame = sprites.RegisterTexture(
         "assets/effects/Telekinetic Energy Projectile Sprite Sheet-1.png",
         {{0.0f, 0.0f}, 362.0f, 724.0f});
+    const auto duplicateHeroFrame = sprites.RegisterTexture(
+        "assets/player/eleven_idle.png", {{0.0f, 0.0f}, 128.0f, 128.0f}, 128U);
     sprites.Finalize();
-    const auto atlasSize = sprites.GetTexture(firstHeroFrame).getSize();
+    Check(sprites.GetTextureRect(firstHeroFrame).position !=
+              sprites.GetTextureRect(duplicateHeroFrame).position,
+          "The portal shader test requires two atlas positions");
+    const auto& atlas = sprites.GetTexture();
+    const auto atlasSize = atlas.getSize();
     for (const auto id : frames) {
-        Check(&sprites.GetTexture(firstHeroFrame) == &sprites.GetTexture(id),
+        Check(&atlas == &sprites.GetTexture(id),
               "Registered animation frames should share the atlas texture");
         const auto& rect = sprites.GetTextureRect(id);
         Check(rect.position.x + rect.size.x <= static_cast<int>(atlasSize.x) &&
@@ -796,9 +849,37 @@ void TestShaderFilesLoad() {
 
     ShaderManager shaders;
     const auto psychic = shaders.RegisterFragmentShader("assets/shaders/psychic_glow.frag");
-    const auto portal =
-        shaders.RegisterFragmentShader("assets/shaders/portal_distortion.frag", false);
+    const auto portal = shaders.RegisterFragmentShader("assets/shaders/portal_distortion.frag",
+                                                       ShaderTextureMode::SpriteRegion);
     Check(psychic != portal, "The two effects should have separate shader resources");
+    Check(!shaders.UsesSpriteRegion(psychic) && shaders.UsesSpriteRegion(portal),
+          "Only the portal shader should require a sprite region");
+
+    constexpr unsigned int frameSize = 128;
+    sf::RenderTexture output({2 * frameSize, frameSize});
+    output.clear(sf::Color::Transparent);
+    shaders.SetFloat(portal, "time", 0.35f);
+    sf::RenderStates states(sf::BlendNone);
+    states.shader = &shaders.GetShader(portal);
+    shaders.SetSpriteRegion(portal, sprites.GetTextureRect(firstHeroFrame), atlasSize);
+    output.draw(sprites.GetSprite(firstHeroFrame), states);
+    shaders.SetSpriteRegion(portal, sprites.GetTextureRect(duplicateHeroFrame), atlasSize);
+    auto duplicate = sprites.GetSprite(duplicateHeroFrame);
+    duplicate.setPosition({static_cast<float>(frameSize), 0.0f});
+    output.draw(duplicate, states);
+    output.display();
+
+    const auto pixels = output.getTexture().copyToImage();
+    bool hasVisiblePixels = false;
+    for (unsigned int y = 0; y < frameSize; ++y) {
+        for (unsigned int x = 0; x < frameSize; ++x) {
+            const auto color = pixels.getPixel({x, y});
+            hasVisiblePixels = hasVisiblePixels || color.a > 0;
+            Check(color == pixels.getPixel({x + frameSize, y}),
+                  "Portal distortion should produce the same result anywhere in the atlas");
+        }
+    }
+    Check(hasVisiblePixels, "The portal shader should sample visible pixels from the atlas");
 }
 
 int main() {
@@ -808,6 +889,7 @@ int main() {
     TestOneWayPlatformsAndDropThrough();
     TestDashAvoidsContactDamage();
     TestVecnaChasesAndHitsHarder();
+    TestVecnaSettlesBelowPlatform();
     TestBossSpawnsAtPlayerFeet();
     TestEnemiesSpawnBetweenCombatGates();
     TestEnemiesWaitForPowerPickup();
