@@ -110,14 +110,15 @@ public:
                 // Gradually slow down when neither
                 // direction is pressed.
                 if (movement.velocity.x > 0.0f) {
-                    movement.velocity.x -= 1.0f;
 
+                    movement.velocity.x -= 1.0f;
                     if (movement.velocity.x < 0.0f) {
                         movement.velocity.x = 0.0f;
                     }
-                } else if (movement.velocity.x < 0.0f) {
-                    movement.velocity.x += 1.0f;
 
+                } else if (movement.velocity.x < 0.0f) {
+
+                    movement.velocity.x += 1.0f;
                     if (movement.velocity.x > 0.0f) {
                         movement.velocity.x = 0.0f;
                     }
@@ -133,16 +134,12 @@ public:
                 if (collision.onGround) {
                     movement.velocity.y = -kJumpVelocity;
                     jumped = true;
-                } else if (collision.onLeftWall ||
-                           (input.wallJumpFrames > 0 && input.wallSide == -1)) {
+                } else if (collision.onLeftWall || (input.wallJumpFrames > 0 && input.wallSide == -1)) {
                     movement.velocity.x = kWallJumpVelocity;
-
                     movement.velocity.y = -kJumpVelocity;
                     jumped = true;
-                } else if (collision.onRightWall ||
-                           (input.wallJumpFrames > 0 && input.wallSide == 1)) {
+                } else if (collision.onRightWall ||(input.wallJumpFrames > 0 && input.wallSide == 1)) {
                     movement.velocity.x = -kWallJumpVelocity;
-
                     movement.velocity.y = -kJumpVelocity;
                     jumped = true;
                 }

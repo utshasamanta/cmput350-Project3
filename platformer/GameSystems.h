@@ -330,6 +330,12 @@ public:
             return ECSEngine::kContinue;
         }
         ++session.playFrames;
+        if (const auto* input = entities.template FindComponent<ECSEngine::InputComponent>(
+                session.player);
+            input != nullptr && Pressed(*input, ECSEngine::Key::R)) {
+            RespawnPlayer(entities, session);
+            return ECSEngine::kContinue;
+        }
         if (RespawnFallenPlayer(entities, session)) {
             return ECSEngine::kContinue;
         }
