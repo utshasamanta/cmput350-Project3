@@ -1,3 +1,4 @@
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -513,57 +514,75 @@ void TestFallRespawnsPlayerAndCamera() {
           "A fall should preserve existing health, powers, and collectibles");
 }
 
-void TestBossSpawnsAtPlayerFeet() {
-    TestEngine engine;
-    auto& entities = engine.entities;
-    const auto player = entities.CreateEntity("player");
-    entities.AddComponent(player, LocationComponent{{180.0f, 520.0f}});
-    entities.AddComponent(player, MovementComponent{{0.0f, 0.0f}});
-    entities.AddComponent(player, InputComponent{player});
-    entities.AddComponent(player, Game::PlayerComponent{1, 5, 0, 0, 0, true});
-    entities.AddComponent(player, AnimationComponent{});
-    CollisionComponent playerCollision{};
-    playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
-    entities.AddComponent(player, playerCollision);
+// AI-assisted: start each kind of fight while Eleven is on a one-way platform.
+void TestEnemiesSpawnOnSolidGround() {
+    constexpr float floorY = 640.0f;
+    for (const bool bossZone : {false, true}) {
+        TestEngine engine;
+        auto& entities = engine.entities;
+        const auto player = entities.CreateEntity("player");
+        entities.AddComponent(player, LocationComponent{{180.0f, 328.0f}});
+        entities.AddComponent(player, MovementComponent{});
+        entities.AddComponent(player, InputComponent{player});
+        entities.AddComponent(player, Game::PlayerComponent{1, 5, 0, 0, 0, true});
+        entities.AddComponent(player, AnimationComponent{});
+        CollisionComponent playerCollision{};
+        playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+        entities.AddComponent(player, playerCollision);
 
-    const auto leftGate = entities.CreateEntity("left-gate");
-    const auto rightGate = entities.CreateEntity("right-gate");
-    for (const auto gate : {leftGate, rightGate}) {
-        entities.AddComponent(gate, LocationComponent{{0.0f, 0.0f}});
-        entities.AddComponent(gate, SpriteComponent{});
-        entities.AddComponent(gate, Game::GateComponent{});
-    }
+        const auto floor = entities.CreateEntity("floor");
+        entities.AddComponent(floor, LocationComponent{{0.0f, floorY}});
+        CollisionComponent floorCollision{};
+        floorCollision.staticEntity = true;
+        floorCollision.collisionBox = {{0.0f, 0.0f}, 700.0f, 64.0f};
+        entities.AddComponent(floor, floorCollision);
 
-    const auto zone = entities.CreateEntity("boss-zone");
-    entities.AddComponent(zone, Game::CombatZoneComponent{
-        100.0f, 600.0f, leftGate, rightGate, 2, 0, false, false, true});
-    const auto session = entities.CreateEntity("session");
-    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
-    Game::GameSessionComponent sessionData{};
-    sessionData.player = player;
-    sessionData.powerSnack = EntityManager<TEST_COMPONENTS>::kNullComponent;
-    entities.AddComponent(session, sessionData);
+        const auto platform = entities.CreateEntity("platform");
+        entities.AddComponent(platform, LocationComponent{{200.0f, 448.0f}});
+        CollisionComponent platformCollision = floorCollision;
+        platformCollision.oneWay = true;
+        platformCollision.collisionBox = {{0.0f, 0.0f}, 192.0f, 8.0f};
+        entities.AddComponent(platform, platformCollision);
 
-    Game::GameAssets assets;
-    assets.projectileFrames.fill(1);
-    assets.impactFrames.fill(1);
-    Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
-    logic.Run(&engine, &engine);
-
-    EntityID boss = EntityManager<TEST_COMPONENTS>::kNullComponent;
-    for (const auto& entity : entities) {
-        const auto id = entity.GetID();
-        if (entities.IsValid(id) && entities.HasComponent<Game::EnemyComponent>(id) &&
-            entities.GetComponent<Game::EnemyComponent>(id).boss) {
-            boss = id;
-            break;
+        const auto leftGate = entities.CreateEntity("left-gate");
+        const auto rightGate = entities.CreateEntity("right-gate");
+        for (const auto gate : {leftGate, rightGate}) {
+            entities.AddComponent(gate, SpriteComponent{});
+            entities.AddComponent(gate, Game::GateComponent{});
         }
+        const auto zone = entities.CreateEntity("combat-zone");
+        entities.AddComponent(zone, Game::CombatZoneComponent{
+            100.0f, 600.0f, leftGate, rightGate, 2, 0, false, false, bossZone});
+        const auto session = entities.CreateEntity("session");
+        entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+        Game::GameSessionComponent sessionData{};
+        sessionData.player = player;
+        sessionData.powerSnack = EntityManager<TEST_COMPONENTS>::kNullComponent;
+        entities.AddComponent(session, sessionData);
+
+        Game::GameLogicSystem<TEST_COMPONENTS> logic({}, {});
+        logic.Run(&engine, &engine);
+
+        int enemyCount = 0;
+        for (const auto& entity : entities) {
+            const auto id = entity.GetID();
+            if (!entities.HasComponent<Game::EnemyComponent>(id)) {
+                continue;
+            }
+            ++enemyCount;
+            const auto enemyBox = Game::GetWorldBox(entities, id);
+            Check(enemyBox.topLeft.y + enemyBox.height == floorY,
+                  "Enemies should spawn on solid ground below the platform");
+            const auto position = entities.GetComponent<LocationComponent>(id).loc;
+            const auto& sprite = entities.GetComponent<SpriteComponent>(id);
+            const float plantedFeet = bossZone ? 181.0f / 192.0f : 578.0f / 724.0f;
+            const float visibleFeetY = position.y + sprite.bounds.topLeft.y +
+                                       sprite.bounds.height * plantedFeet;
+            Check(std::abs(visibleFeetY - floorY) < 1.0f,
+                  "A planted frame should render the enemy's feet at the floor");
+        }
+        Check(enemyCount == (bossZone ? 1 : 3), "The expected enemy wave should spawn");
     }
-    Check(entities.IsValid(boss), "The activated boss zone should spawn Vecna");
-    const auto playerBox = Game::GetWorldBox(entities, player);
-    const auto bossBox = Game::GetWorldBox(entities, boss);
-    Check(bossBox.topLeft.y + bossBox.height == playerBox.topLeft.y + playerBox.height,
-          "Vecna should spawn with his feet on the player's floor instead of inside it");
 }
 
 void TestEnemiesSpawnBetweenCombatGates() {
@@ -856,7 +875,7 @@ void TestCustomAssetAtlasFits() {
         {"assets/backgrounds/layer1_red_sky.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
         {"assets/backgrounds/layer2_dead_forest.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
         {"assets/backgrounds/layer3_foreground.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
-        {"assets/environment/ground (1).png", {{0.0f, 0.0f}, 1254.0f, 1254.0f}},
+        {"assets/environment/ground (1).png", {{0.0f, 230.0f}, 1254.0f, 1024.0f}},
         {"assets/environment/platform (1).png", {{0.0f, 0.0f}, 1774.0f, 887.0f}},
         {"assets/environment/gate (1).png", {{0.0f, 0.0f}, 887.0f, 1774.0f}},
         {"assets/effects/Glowing Crimson Spore Sprite-5.png",
@@ -1001,7 +1020,7 @@ int main() {
     TestVecnaChasesAndHitsHarder();
     TestVecnaSettlesBelowPlatform();
     TestFallRespawnsPlayerAndCamera();
-    TestBossSpawnsAtPlayerFeet();
+    TestEnemiesSpawnOnSolidGround();
     TestEnemiesSpawnBetweenCombatGates();
     TestEnemiesWaitForPowerPickup();
     TestCollectiblesAndStoryGatedPortal();

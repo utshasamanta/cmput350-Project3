@@ -26,7 +26,7 @@ struct GameAssets {
     std::array<ECSEngine::SpriteID, 8> portalFrames{};
     std::array<ECSEngine::SpriteID, 3> backgroundLayers{}, vineSprites{};
     ECSEngine::SpriteID powerCoreSprite{0}, walkieTalkieSprite{0}, firstAidSprite{0}, compassSprite{0};
-    ECSEngine::SpriteID sporeSprite{0}, groundSprite{0}, platformSprite{0}, gateSprite{0};
+    ECSEngine::SpriteID sporeSprite{0}, platformSprite{0}, gateSprite{0};
     ECSEngine::ShaderID projectileShader{ECSEngine::kNoShader}, portalShader{ECSEngine::kNoShader};
 };
 

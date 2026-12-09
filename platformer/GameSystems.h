@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -161,14 +162,16 @@ ECSEngine::EntityID CreateEnemy(ECSEngine::EntityManager<Components...>& entitie
         id, ECSEngine::MovementComponent{{0.0f, 0.0f}});
     entities.template AddComponent<ECSEngine::GravityComponent>(
         id, ECSEngine::GravityComponent{{0.0f, 0.35f}});
-    entities.template AddComponent<ECSEngine::SpriteComponent>(id, ECSEngine::SpriteComponent{
-                                            boss ? assets.bossIdleFrames[0]
-                                                 : assets.enemyRunFrames[0],
-                                            {{0.0f, 0.0f}, boss ? 208.0f : 128.0f,
-                                             boss ? 208.0f : 176.0f},
-                                            true});
-    auto& sprite = entities.template GetComponent<ECSEngine::SpriteComponent>(id);
+    const auto collisionBox = GetEnemyCollisionBox(boss);
+    const float spriteHeight = boss ? 208.0f : 176.0f;
+    const float footRatio = boss ? 181.0f / 192.0f : 578.0f / 724.0f;
+    const float spriteOffsetY = collisionBox.topLeft.y + collisionBox.height -
+                                spriteHeight * footRatio;
+    ECSEngine::SpriteComponent sprite{
+        boss ? assets.bossIdleFrames[0] : assets.enemyRunFrames[0],
+        {{0.0f, spriteOffsetY}, boss ? 208.0f : 128.0f, spriteHeight}, true};
     sprite.layer = 5;
+    entities.template AddComponent<ECSEngine::SpriteComponent>(id, sprite);
     ECSEngine::AnimationComponent animation{};
     if (boss) {
         std::copy(assets.bossIdleFrames.begin(), assets.bossIdleFrames.end(),
@@ -184,7 +187,7 @@ ECSEngine::EntityID CreateEnemy(ECSEngine::EntityManager<Components...>& entitie
 
     ECSEngine::CollisionComponent collision{};
     collision.staticEntity = false;
-    collision.collisionBox = GetEnemyCollisionBox(boss);
+    collision.collisionBox = collisionBox;
     collision.previousCollisionBox = {
         {position.x + collision.collisionBox.topLeft.x,
          position.y + collision.collisionBox.topLeft.y},
@@ -536,6 +539,33 @@ private:
         }
     }
 
+    float FindEnemySpawnFloor(ECSEngine::EntityManager<Components...>& entities,
+                              float centerX, float playerFeetY) {
+        float floorY = playerFeetY;
+        float nearestDistance = std::numeric_limits<float>::infinity();
+        for (const auto& entity : entities) {
+            const auto id = entity.GetID();
+            const auto* collision =
+                entities.template FindComponent<ECSEngine::CollisionComponent>(id);
+            if (collision == nullptr || !collision->staticEntity || collision->oneWay ||
+                collision->doesDamage ||
+                !entities.template HasComponent<ECSEngine::LocationComponent>(id)) {
+                continue;
+            }
+            const auto bounds = GetWorldBox(entities, id);
+            if (centerX < bounds.topLeft.x ||
+                centerX >= bounds.topLeft.x + bounds.width) {
+                continue;
+            }
+            const float distance = std::abs(bounds.topLeft.y - playerFeetY);
+            if (distance < nearestDistance) {
+                floorY = bounds.topLeft.y;
+                nearestDistance = distance;
+            }
+        }
+        return floorY;
+    }
+
     void SpawnZoneWave(ECSEngine::EntityManager<Components...>& entities,
                        ECSEngine::EntityID playerID, ECSEngine::EntityID zoneID,
                        CombatZoneComponent& zone) {
@@ -549,8 +579,6 @@ private:
             playerFeetY = playerBox.topLeft.y + playerBox.height;
         }
         const auto enemyCollisionBox = GetEnemyCollisionBox(zone.bossZone);
-        const float enemyY =
-            playerFeetY - enemyCollisionBox.topLeft.y - enemyCollisionBox.height;
         const float zoneWidth = zone.endX - zone.startX;
         zone.remainingEnemies = enemyCount;
         for (int index = 0; index < enemyCount; ++index) {
@@ -559,7 +587,9 @@ private:
                                   static_cast<float>(enemyCount + 1);
             const float x = enemyCenter - enemyCollisionBox.topLeft.x -
                             enemyCollisionBox.width * 0.5f;
-            CreateEnemy(entities, mAssets, mBalance, {x, enemyY},
+            const float floorY = FindEnemySpawnFloor(entities, enemyCenter, playerFeetY);
+            const float y = floorY - enemyCollisionBox.topLeft.y - enemyCollisionBox.height;
+            CreateEnemy(entities, mAssets, mBalance, {x, y},
                         zone.zoneIndex, zoneID, zone.bossZone);
         }
     }

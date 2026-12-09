@@ -277,9 +277,6 @@ Game::GameAssets RegisterGameAssets(ECSEngine::SpriteManager& sprites,
     assets.backgroundLayers[2] = sprites.RegisterTexture(
         gResourcePath + "backgrounds/layer3_foreground.png",
         {{0.0f, 0.0f}, 1536.0f, 512.0f}, 1024U);
-    assets.groundSprite = sprites.RegisterTexture(
-        gResourcePath + "environment/ground (1).png",
-        {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
     assets.platformSprite = sprites.RegisterTexture(
         gResourcePath + "environment/platform (1).png",
         {{0.0f, 0.0f}, 1774.0f, 887.0f}, 384U);
@@ -464,7 +461,7 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
     entityManager.AddComponent(player, ECSEngine::LocationComponent{playerStart});
     entityManager.AddComponent(player, ECSEngine::MovementComponent{{0.0f, 0.0f}});
     ECSEngine::SpriteComponent playerSprite{
-        assets.idleFrames[0], {{0.0f, 0.0f}, 128.0f, 128.0f}, true};
+        assets.idleFrames[0], {{0.0f, 4.0f}, 128.0f, 128.0f}, true};
     playerSprite.layer = 10;
     entityManager.AddComponent(player, playerSprite);
     entityManager.AddComponent(player, ECSEngine::GravityComponent{{0.0f, 1.0f}});
