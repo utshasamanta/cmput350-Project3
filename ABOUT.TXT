@@ -66,6 +66,11 @@ The game was successfully built and tested on macOS.
 - **SoundManager:** Owns registered sound buffers and sound instances. Sounds can be retrieved by name.
 - **WindowManager:** Manages the shared SFML window, camera settings, coordinate transformations and viewport resizing.
 
+## Potential Bonus: Complex Shaders
+
+The portal shader creates animated waves and radial distortion while sampling the correct sprite region from the shared atlas. The psychic-power shader adds a pulsing blue-purple glow to projectiles and impact effects. These shaders make important gameplay objects easier to recognize while improving the atmosphere.
+
+
 ## Resources and AI Usage
 
 The project uses the CMPUT 350 starter code and SFML 3.1.0. The setting, characters and custom sprites draw inspiration from the Netflix series *Stranger Things*. We generated the custom sprites by prompting ChatGPT.
