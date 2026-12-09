@@ -25,7 +25,6 @@ WindowManager::WindowManager(unsigned int width, unsigned int height, const std:
       mWorldCenter(static_cast<float>(width) / 2.0f, static_cast<float>(height) / 2.0f),
       mWorldUnitsPerPixel(1.0f) {
         mWindow->setFramerateLimit(60);
-        // AI-assisted: keep drawing in the original game coordinates as the window resizes.
         mWindow->setView(sf::View(sf::FloatRect{
             {0.0f, 0.0f}, {static_cast<float>(width), static_cast<float>(height)}}));
         UpdateViewport();
@@ -38,7 +37,6 @@ Rect WindowManager::GetWindowBounds() const {
     return {{0.0f, 0.0f}, size.x, size.y};
 }
 
-// AI-assisted: fit the game view inside the window without stretching it.
 void WindowManager::UpdateViewport() {
     const auto windowSize = mWindow->getSize();
     if (windowSize.x == 0 || windowSize.y == 0) {

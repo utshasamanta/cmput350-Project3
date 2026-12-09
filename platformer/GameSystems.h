@@ -330,6 +330,12 @@ public:
             return ECSEngine::kContinue;
         }
         ++session.playFrames;
+        if (const auto* input = entities.template FindComponent<ECSEngine::InputComponent>(
+                session.player);
+            input != nullptr && Pressed(*input, ECSEngine::Key::R)) {
+            RespawnPlayer(entities, session);
+            return ECSEngine::kContinue;
+        }
         if (RespawnFallenPlayer(entities, session)) {
             return ECSEngine::kContinue;
         }
@@ -746,7 +752,6 @@ private:
                              ECSEngine::EntityID playerID) {
         const auto playerPosition =
             entities.template GetComponent<ECSEngine::LocationComponent>(playerID).loc;
-        // AI-assisted: aim at the player and enemy centers so sprite sizes do not shift the target.
         const auto playerBox = entities.template HasComponent<ECSEngine::CollisionComponent>(playerID)
                                    ? GetWorldBox(entities, playerID)
                                    : ECSEngine::Rect{playerPosition, 0.0f, 0.0f};
@@ -809,7 +814,6 @@ private:
         }
     }
 
-    // AI-assisted: each vine advances with the same animation clock used by the renderer.
     void UpdateVines(ECSEngine::EntityManager<Components...>& entities, ECSEngine::EntityID playerID) {
         const auto* location = entities.template FindComponent<ECSEngine::LocationComponent>(playerID);
         const auto* collision = entities.template FindComponent<ECSEngine::CollisionComponent>(playerID);
@@ -1092,7 +1096,6 @@ private:
         }
     }
 
-    // AI-assisted: vines and regular contact damage share hurt frames and invulnerability.
     bool ApplyPlayerDamage(ECSEngine::EntityManager<Components...>& entities,
                            const GameSessionComponent& session, int damage) {
         const auto playerID = session.player;
@@ -1211,7 +1214,6 @@ public:
         if (sceneID == ECSEngine::EntityManager<Components...>::kNullComponent) {
             return ECSEngine::kContinue;
         }
-        // AI-assisted: lay out the HUD in the same fixed view as the game world.
         auto& windowManager = sceneView->GetWindowManager();
         auto window = windowManager.GetWindow();
         const auto bounds = windowManager.GetWindowBounds();

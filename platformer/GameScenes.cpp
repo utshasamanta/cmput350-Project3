@@ -471,7 +471,6 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
     // Load the custom environment map; the sky map used the professor's art.
     const float mapBottom =
         LoadMap(entityManager, sprites, gResourcePath, "world.map", assets.platformSprite);
-    // AI-assisted: pack the 128x256 vine cells after the larger sheets and map tiles.
     assets.vineIdleFrames = RegisterHorizontalStrip<4>(
         sprites, gResourcePath + "enemies/vine_idle.png", 512, 256);
     assets.vineAttackFrames = RegisterHorizontalStrip<6>(

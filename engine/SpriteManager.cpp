@@ -41,7 +41,6 @@ SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Re
         return existing->second;
     }
 
-    // AI-assisted: load each PNG once and cache it after a successful read.
     auto source = mSourceImages.find(texturePath);
     if (source == mSourceImages.end()) {
         sf::Image image;
@@ -168,7 +167,6 @@ sf::Sprite& SpriteManager::GetSprite(SpriteID id) {
     return mSprites[id];
 }
 
-// AI-assisted: both accessors return the scene's shared atlas.
 const sf::Texture& SpriteManager::GetTexture() const {
     if (!mFinalized) {
         throw std::logic_error("Cannot use the sprite atlas before finalizing it");

@@ -49,7 +49,6 @@ public:
             const auto& location = entities.template GetComponent<LocationComponent>(id);
             SpriteID frameID = sprite.textureID;
 
-            // AI-assisted: use the current animation frame when the sprite has one.
             const auto* animation = entities.template FindComponent<AnimationComponent>(id);
             if (animation != nullptr && animation->frameCount > 0) {
                 frameID = animation->frames[animation->currentFrame];

@@ -68,10 +68,17 @@ public:
         auto& entities = scene->GetEntityManager();
         for (const auto& entity : entities) {
             const auto id = entity.GetID();
-            if (entities.IsValid(id) &&
-                entities.template HasComponent<ECSEngine::InputComponent>(id) &&
-                Pressed(entities.template GetComponent<ECSEngine::InputComponent>(id),
-                        ECSEngine::Key::Enter)) {
+            if (!entities.IsValid(id) ||
+                !entities.template HasComponent<ECSEngine::InputComponent>(id)) {
+                continue;
+            }
+            const auto& input =
+                entities.template GetComponent<ECSEngine::InputComponent>(id);
+            if (Pressed(input, ECSEngine::Key::Escape)) {
+                engine->Close();
+                break;
+            }
+            if (Pressed(input, ECSEngine::Key::Enter)) {
                 mStartGame(engine);
                 break;
             }
@@ -87,10 +94,10 @@ public:
             *window, "UPSIDE DOWN", bounds.width, bounds.height / 2.0f - 78.0f, 4,
             sf::Color(220, 32, 42));
         OverlaySystem<Components...>::DrawCentered(
-            *window, "PRESS ENTER", bounds.width, bounds.height / 2.0f - 18.0f, 3,
+            *window, "ENTER TO START", bounds.width, bounds.height / 2.0f - 18.0f, 3,
             sf::Color::White);
         OverlaySystem<Components...>::DrawCentered(
-            *window, "MOVE AND JUMP TO FIND THE POWER CORE", bounds.width,
+            *window, "ESC TO EXIT", bounds.width,
             bounds.height / 2.0f + 36.0f, 1, sf::Color(130, 205, 255));
         return ECSEngine::kContinue;
     }
@@ -112,9 +119,19 @@ public:
         auto& entities = scene->GetEntityManager();
         for (const auto& entity : entities) {
             const auto id = entity.GetID();
-            if (entities.IsValid(id) &&
-                entities.template HasComponent<ECSEngine::InputComponent>(id) &&
-                PausePressed(entities.template GetComponent<ECSEngine::InputComponent>(id))) {
+            if (!entities.IsValid(id) ||
+                !entities.template HasComponent<ECSEngine::InputComponent>(id)) {
+                continue;
+            }
+            const auto& input =
+                entities.template GetComponent<ECSEngine::InputComponent>(id);
+            if (Pressed(input, ECSEngine::Key::Escape)) {
+                // Remove the pause scene and the game scene, revealing the menu.
+                engine->RemoveCurrentScene();
+                engine->RemoveCurrentScene();
+                break;
+            }
+            if (Pressed(input, ECSEngine::Key::R)) {
                 engine->RemoveCurrentScene();
                 break;
             }
@@ -127,8 +144,11 @@ public:
             *window, "PAUSED", bounds.width, bounds.height / 2.0f - 36.0f, 4,
             sf::Color::White);
         OverlaySystem<Components...>::DrawCentered(
-            *window, "P OR ESC TO RESUME", bounds.width, bounds.height / 2.0f + 30.0f, 2,
+            *window, "R TO RESUME", bounds.width, bounds.height / 2.0f + 24.0f, 2,
             sf::Color(130, 205, 255));
+        OverlaySystem<Components...>::DrawCentered(
+            *window, "ESC FOR MAIN MENU", bounds.width, bounds.height / 2.0f + 52.0f, 1,
+            sf::Color(220, 180, 210));
         return ECSEngine::kContinue;
     }
 };

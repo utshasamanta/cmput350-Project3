@@ -8,7 +8,6 @@
 
 namespace Game {
 
-// AI-assisted: move authored 128x256 frame coordinates into the vine's world rectangle.
 inline ECSEngine::Rect VineFrameBox(ECSEngine::Point2D root, const ECSEngine::SpriteComponent& sprite,
                                     const ECSEngine::Rect& frameBox) {
     const float scaleX = sprite.bounds.width / 128.0f;

@@ -61,7 +61,7 @@ public:
     }
 
     void RemoveCurrentScene() override {
-        mPopRequested = true;
+        ++mScenesToPop;
     }
 
     void Close() override {
@@ -72,11 +72,26 @@ private:
     bool ProcessEvents();
 
     void ApplySceneChanges() {
-        if (mPopRequested) {
-            if (!mScenes.empty()) {
-                mScenes.pop_back();
+        bool revealedScene = false;
+        while (mScenesToPop > 0 && !mScenes.empty()) {
+            mScenes.pop_back();
+            --mScenesToPop;
+            revealedScene = true;
+        }
+
+        // Inactive scenes do not receive key-release events. Clear stale input
+        // when a pause or game scene is removed and the scene below is revealed.
+        if (revealedScene && !mScenes.empty()) {
+            auto& entities = mScenes.back()->GetEntityManager();
+            for (const Entity& entity : entities) {
+                const auto id = entity.GetID();
+                if (entities.IsValid(id) &&
+                    entities.template HasComponent<InputComponent>(id)) {
+                    auto& input = entities.template GetComponent<InputComponent>(id);
+                    input.keydown.reset();
+                    input.lastKeydown.reset();
+                }
             }
-            mPopRequested = false;
         }
 
         for (auto& scene : mNewScenes) {
@@ -89,7 +104,7 @@ private:
     std::vector<std::shared_ptr<SceneView<Components...>>> mNewScenes;
     WindowManager mWindowManager;
 
-    bool mPopRequested = false;
+    std::size_t mScenesToPop{0};
 };
 
 template <typename... Components>
@@ -117,7 +132,7 @@ void ECSEngine<Components...>::Run() {
         const tSceneReturn result = currentScene->Run(this);
 
         if (result == kSceneDone) {
-            mPopRequested = true;
+            ++mScenesToPop;
         }
 
         ApplySceneChanges();
@@ -173,35 +188,12 @@ bool ECSEngine<Components...>::ProcessEvents() {
             return false;
         }
 
-        // AI-assisted: resize the viewport while keeping the camera coordinates fixed.
         if (event->template is<sf::Event::Resized>()) {
             mWindowManager.UpdateViewport();
         }
 
         if (const auto* keyPressed = event->template getIf<sf::Event::KeyPressed>()) {
-            const size_t keyIndex = static_cast<size_t>(keyPressed->scancode);
-            bool wasDown = false;
-
-            // Ignore repeated KeyPressed events while a key is held.
-            for (const Entity& entity : entities) {
-                const EntityID eid = entity.GetID();
-
-                if (entities.IsValid(eid) &&
-                    entities.template HasComponent<InputComponent>(eid)) {
-                    const auto& input = entities.template GetComponent<InputComponent>(eid);
-                    wasDown = keyIndex < input.keydown.size() && input.keydown[keyIndex];
-                    break;
-                }
-            }
-
             setKeyState(keyPressed->scancode, true);
-
-            if (!wasDown && keyPressed->scancode == sf::Keyboard::Scancode::R) {
-                // AI-assisted: use the same physics reset as a fall respawn.
-                for (const Entity& entity : entities) {
-                    RespawnEntity(entities, entity.GetID());
-                }
-            }
         } else if (const auto* keyReleased = event->template getIf<sf::Event::KeyReleased>()) {
             setKeyState(keyReleased->scancode, false);
         }

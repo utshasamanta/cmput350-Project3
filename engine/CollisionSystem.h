@@ -98,7 +98,6 @@ public:
                 if (staticCollision.oneWay) {
                     const float previousBottom = dynamicCollision.previousCollisionBox.topLeft.y +
                                                  dynamicCollision.previousCollisionBox.height;
-                    // AI-assisted: only entities with input can request a drop-through.
                     const auto* input = entities.template FindComponent<InputComponent>(dynamicID);
                     const bool droppingThrough = input != nullptr && input->dropThroughFrames > 0;
                     if (droppingThrough || previousBottom > staticBox.topLeft.y) {

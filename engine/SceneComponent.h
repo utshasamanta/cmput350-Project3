@@ -12,7 +12,6 @@ struct SceneComponent {
 
 template <typename... Components>
 bool IsGameplayActive(EntityManager<Components...>& entities) {
-    // AI-assisted: a scene with no SceneComponent runs normally.
     if (!EntityManager<Components...>::template SupportsComponent<SceneComponent>()) {
         return true;
     }

@@ -12,7 +12,6 @@
 
 namespace Game {
 
-// AI-assisted: the heights are in 64-unit tiles above the main floor in world.map.
 struct Staircase {
     float startX;
     std::array<int, 4> left;
