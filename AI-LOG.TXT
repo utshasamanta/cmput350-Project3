@@ -1,5 +1,3 @@
-Suggested project review prompts
-
 01. Prompt
 
 - so what exactly are we changing from project 2? im kinda confused
