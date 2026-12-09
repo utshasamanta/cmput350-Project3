@@ -23,8 +23,8 @@ using namespace ECSEngine;
         ScoreComponent, RespawnComponent, AnimationComponent, SceneComponent, Game::PlayerComponent, \
         Game::EnemyComponent, Game::ProjectileComponent, Game::CollectibleComponent,               \
         Game::GateComponent, Game::CombatZoneComponent, Game::PortalComponent,                       \
-        Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent,                  \
-        Game::VineComponent
+        Game::ParticleComponent, Game::SporeComponent, Game::GrabberComponent,                       \
+        Game::GameSessionComponent, Game::VineComponent
 
 class TestEngine : public EngineView<TEST_COMPONENTS>, public SceneView<TEST_COMPONENTS> {
 public:
@@ -555,7 +555,8 @@ void TestEnemiesSpawnOnSolidGround() {
         }
         const auto zone = entities.CreateEntity("combat-zone");
         entities.AddComponent(zone, Game::CombatZoneComponent{
-            100.0f, 600.0f, leftGate, rightGate, 2, 0, false, false, bossZone});
+            100.0f, 600.0f, leftGate, rightGate, 2, 0, false, false, bossZone,
+            0, 0, bossZone ? 1 : 3, 1});
         const auto session = entities.CreateEntity("session");
         entities.AddComponent(session, SceneComponent{SceneMode::Playing});
         Game::GameSessionComponent sessionData{};
@@ -588,6 +589,44 @@ void TestEnemiesSpawnOnSolidGround() {
     }
 }
 
+void TestGrabberRespawnsPlayer() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{100.0f, 100.0f}});
+    entities.AddComponent(player, MovementComponent{{3.0f, 4.0f}});
+    entities.AddComponent(player, RespawnComponent{{700.0f, 520.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, AnimationComponent{});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    CollisionComponent playerCollision{};
+    playerCollision.collisionBox = {{0.0f, 0.0f}, 48.0f, 95.0f};
+    entities.AddComponent(player, playerCollision);
+
+    const auto grabber = entities.CreateEntity("grabber");
+    entities.AddComponent(grabber, LocationComponent{{92.0f, 100.0f}});
+    entities.AddComponent(
+        grabber, Game::GrabberComponent{100.0f, 220.0f, 0.0f, 1, 0});
+
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    Game::GameSessionComponent sessionData{};
+    sessionData.player = player;
+    entities.AddComponent(session, sessionData);
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic({}, {});
+    for (int frame = 0; frame < 13; ++frame) {
+        logic.Run(&engine, &engine);
+    }
+
+    const auto position = entities.GetComponent<LocationComponent>(player).loc;
+    const auto velocity = entities.GetComponent<MovementComponent>(player).velocity;
+    Check(position.x == 700.0f && position.y == 520.0f &&
+              velocity.x == 0.0f && velocity.y == 0.0f,
+          "Touching a grabber should respawn the player at rest");
+}
+
 void TestEnemiesSpawnBetweenCombatGates() {
     TestEngine engine;
     auto& entities = engine.entities;
@@ -614,7 +653,8 @@ void TestEnemiesSpawnBetweenCombatGates() {
 
     const auto zone = entities.CreateEntity("combat-zone");
     entities.AddComponent(zone, Game::CombatZoneComponent{
-        zoneStart, zoneEnd, leftGate, rightGate, 0, 0, false, false, false});
+        zoneStart, zoneEnd, leftGate, rightGate, 0, 0, false, false, false,
+        0, 0, 3, 3});
     const auto session = entities.CreateEntity("session");
     entities.AddComponent(session, SceneComponent{SceneMode::Playing});
     Game::GameSessionComponent sessionData{};
@@ -625,9 +665,9 @@ void TestEnemiesSpawnBetweenCombatGates() {
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
     logic.Run(&engine, &engine);
 
-    Check(!entities.HasComponent<CollisionComponent>(leftGate) &&
-              !entities.HasComponent<CollisionComponent>(rightGate),
-          "Combat gates should not create invisible movement barriers");
+    Check(entities.HasComponent<CollisionComponent>(leftGate) &&
+              entities.HasComponent<CollisionComponent>(rightGate),
+          "An active combat section should lock both gates");
 
     int enemyCount = 0;
     for (const auto& entity : entities) {
@@ -684,7 +724,7 @@ void TestEnemiesSpawnBetweenCombatGates() {
     }
 }
 
-void TestEnemiesWaitForPowerPickup() {
+void TestSectionActivatesBeforePowerPickup() {
     TestEngine engine;
     auto& entities = engine.entities;
     const auto player = entities.CreateEntity("player");
@@ -725,21 +765,12 @@ void TestEnemiesWaitForPowerPickup() {
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(Game::GameAssets{}, {});
     logic.Run(&engine, &engine);
-    Check(CountEnemies(entities) == 0,
-          "Neither the initial wave nor combat zones should spawn enemies before pickup");
-    Check(!entities.GetComponent<Game::CombatZoneComponent>(zone).activated,
-          "A zone should wait for the power pickup before activating");
-
-    entities.GetComponent<Game::PlayerComponent>(player).hasPowers = true;
-    logic.Run(&engine, &engine);
-    Check(CountEnemies(entities) == 0,
-          "Enemies should not spawn while the Eggo box remains unconsumed");
-    entities.RemoveEntity(powerCore);
-    entities.GetComponent<Game::GameSessionComponent>(session).powerSnack =
-        EntityManager<TEST_COMPONENTS>::kNullComponent;
-    logic.Run(&engine, &engine);
     Check(CountEnemies(entities) == 3,
-          "A combat zone should spawn its first three-enemy wave after powers unlock");
+          "Entering section two should spawn enemies before the power pickup");
+    Check(entities.GetComponent<Game::CombatZoneComponent>(zone).activated,
+          "Section two should lock when the powerless player enters");
+    Check(!entities.GetComponent<Game::PlayerComponent>(player).hasPowers,
+          "Entering combat must not grant powers before collecting the Eggo");
 }
 
 void TestCollectiblesAndStoryGatedPortal() {
@@ -767,7 +798,8 @@ void TestCollectiblesAndStoryGatedPortal() {
     const auto firstAid = entities.CreateEntity("first-aid");
     const auto extraAid = entities.CreateEntity("extra-aid");
     const auto compass = entities.CreateEntity("compass");
-    for (const auto collectible : {power, walkie, firstAid, extraAid, compass}) {
+    const auto portalKey = entities.CreateEntity("portal-key");
+    for (const auto collectible : {power, walkie, firstAid, extraAid, compass, portalKey}) {
         entities.AddComponent(collectible, LocationComponent{{0.0f, 0.0f}});
         entities.AddComponent(
             collectible, SpriteComponent{1, {{0.0f, 0.0f}, 64.0f, 64.0f}, true});
@@ -782,6 +814,8 @@ void TestCollectiblesAndStoryGatedPortal() {
         Game::CollectibleKind::FirstAid, 0.0f, 0.0f});
     entities.AddComponent(compass, Game::CollectibleComponent{
         Game::CollectibleKind::Compass, 0.0f, 0.0f});
+    entities.AddComponent(portalKey, Game::CollectibleComponent{
+        Game::CollectibleKind::PortalWalkieTalkie, 0.0f, 0.0f});
 
     const auto regularZone = entities.CreateEntity("regular-zone");
     const auto bossZone = entities.CreateEntity("boss-zone");
@@ -807,6 +841,8 @@ void TestCollectiblesAndStoryGatedPortal() {
           "Picking up the walkie-talkie should establish communication");
     Check(entities.GetComponent<Game::GameSessionComponent>(session).compassCollected,
           "Picking up the compass should record the optional collectible");
+    Check(entities.GetComponent<Game::GameSessionComponent>(session).walkieCollected,
+          "Picking up the boss key should unlock the portal");
     Check(playerState.health == 5,
           "A first-aid kit should restore one health point without exceeding the maximum");
     Check(entities.IsValid(extraAid),
@@ -950,6 +986,8 @@ void TestVineAttackAndDefeat() {
     entities.AddComponent(player, InputComponent{player});
     entities.AddComponent(player, AnimationComponent{});
     entities.AddComponent(player, Game::PlayerComponent{});
+    const Point2D respawnPoint{64.0f, 584.0f};
+    entities.AddComponent(player, RespawnComponent{respawnPoint});
     CollisionComponent body{};
     body.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
     entities.AddComponent(player, body);
@@ -959,7 +997,6 @@ void TestVineAttackAndDefeat() {
 
     Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
     AnimationSystem<TEST_COMPONENTS> animation;
-    InputSystem<TEST_COMPONENTS> input;
     auto& playerState = entities.GetComponent<Game::PlayerComponent>(player);
     logic.Run(&engine, &engine);
     Check(vine.state == Game::VineState::Warning && playerState.health == 5 &&
@@ -971,29 +1008,17 @@ void TestVineAttackAndDefeat() {
     Check(vine.state == Game::VineState::Attacking &&
               entities.GetComponent<AnimationComponent>(vineID).frames[0] == assets.vineAttackFrames[0],
           "The warning should lead into the registered attack animation");
-    for (int frame = 0; frame < 2 * vine.attackFrameTicks - 1; ++frame) {
+    for (int frame = 0; frame < vine.attackFrameTicks; ++frame) {
         animation.Run(&engine, &engine);
         logic.Run(&engine, &engine);
     }
-    Check(playerState.health == 5, "The first two attack frames should leave the player unharmed");
-    animation.Run(&engine, &engine);
-    logic.Run(&engine, &engine);
-    auto& keys = entities.GetComponent<InputComponent>(player);
-    Check(playerState.health == 4 && keys.movementLockFrames > 0 &&
-              playerState.animationState == Game::AnimationState::TakingDamage,
-          "An extending tip should deal one damage and start the grab and hurt animation");
-    const int grabFrames = keys.movementLockFrames;
-    keys.keydown[Key::Right] = true;
-    for (int frame = 0; frame < grabFrames; ++frame) {
-        input.Run(&engine, &engine);
-        animation.Run(&engine, &engine);
-        logic.Run(&engine, &engine);
-    }
-    Check(keys.movementLockFrames == 0 && entities.GetComponent<MovementComponent>(player).velocity.x < 0 &&
-              playerState.health == 4 && playerState.invulnerabilityFrames > 0,
-          "A grab should release toward the nearer ledge and share damage invulnerability");
+    const auto respawned = entities.GetComponent<LocationComponent>(player).loc;
+    Check(playerState.health == 5 && respawned.x == respawnPoint.x &&
+              respawned.y == respawnPoint.y,
+          "Touching the extending vine should immediately respawn the player");
 
-    for (int frame = 0; frame < 6 * vine.attackFrameTicks - 2 * vine.attackFrameTicks - grabFrames; ++frame) {
+    for (int frame = 0; frame < 6 * vine.attackFrameTicks &&
+                        vine.state == Game::VineState::Attacking; ++frame) {
         animation.Run(&engine, &engine);
         logic.Run(&engine, &engine);
     }
@@ -1066,7 +1091,7 @@ void TestCustomAssetAtlasFits() {
         {"assets/backgrounds/layer3_foreground.png", {{0.0f, 0.0f}, 1536.0f, 512.0f}},
         {"assets/environment/ground (1).png", {{0.0f, 230.0f}, 1254.0f, 1024.0f}},
         {"assets/environment/platform (1).png", {{0.0f, 0.0f}, 1774.0f, 887.0f}},
-        {"assets/environment/gate (1).png", {{0.0f, 0.0f}, 887.0f, 1774.0f}},
+        {"assets/environment/gate (1).png", {{0.0f, 0.0f}, 443.0f, 1774.0f}},
         {"assets/effects/Glowing Crimson Spore Sprite-5.png",
          {{0.0f, 0.0f}, 1261.0f, 1247.0f}},
         {"assets/collectibles/Retro Eggo Waffles Box Sprite-1.png",
@@ -1216,9 +1241,10 @@ int main() {
     TestVecnaChasesAndHitsHarder();
     TestVecnaSettlesBelowPlatform();
     TestFallRespawnsPlayerAndCamera();
+    TestGrabberRespawnsPlayer();
     TestEnemiesSpawnOnSolidGround();
     TestEnemiesSpawnBetweenCombatGates();
-    TestEnemiesWaitForPowerPickup();
+    TestSectionActivatesBeforePowerPickup();
     TestCollectiblesAndStoryGatedPortal();
     TestLoopingAndOneShotAnimations();
     TestStaircaseJumps();

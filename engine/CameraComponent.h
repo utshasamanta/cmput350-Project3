@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <unordered_map>
 
 #include "Entity.h"
@@ -20,6 +21,8 @@ struct CameraComponent {
     Rect softExclusion;  // [screen coordinates] Area where the camera is allowed to go (but will
                          // scroll out)
     float speed;
+    float minWorldX{-std::numeric_limits<float>::infinity()};
+    float maxWorldX{std::numeric_limits<float>::infinity()};
 };
 
 struct CameraFollower {

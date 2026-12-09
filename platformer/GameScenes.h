@@ -24,8 +24,8 @@
         ECSEngine::AnimationComponent, ECSEngine::SceneComponent, Game::PlayerComponent,       \
         Game::EnemyComponent, Game::ProjectileComponent, Game::CollectibleComponent,           \
         Game::GateComponent, Game::CombatZoneComponent, Game::PortalComponent,                 \
-        Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent,             \
-        Game::VineComponent
+        Game::ParticleComponent, Game::SporeComponent, Game::GrabberComponent,                 \
+        Game::GameSessionComponent, Game::VineComponent
 
 namespace Game {
 

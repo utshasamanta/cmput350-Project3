@@ -25,16 +25,13 @@ struct Staircase {
 };
 
 inline constexpr float kStairTileSize = 64.0f;
-inline constexpr float kStairFloor = 640.0f;
+inline constexpr float kStairFloor = 704.0f;
 inline constexpr float kVineWidth = 128.0f;
 
 // A held jump rises 190 units and covers roughly 250 units on level landings.
 // Individual rises are at most 128 units and the largest gap is 192 units.
-inline constexpr std::array<Staircase, 4> kStaircases{{
-    {800.0f,  {1, 2, 2, 0}, 128.0f, {2, 1, 0, 0}, 256.0f, 36, 6, 96},
-    {1728.0f, {1, 2, 3, 3}, 192.0f, {3, 2, 1, 0}, 320.0f, 32, 5, 90},
-    {2944.0f, {1, 2, 3, 0}, 160.0f, {3, 2, 1, 0}, 352.0f, 29, 4, 90},
-    {4096.0f, {1, 3, 4, 4}, 192.0f, {4, 3, 1, 0}, 400.0f, 26, 4, 84},
+inline constexpr std::array<Staircase, 1> kStaircases{{
+    {256.0f, {1, 2, 3, 4}, 128.0f, {4, 3, 2, 1}, 352.0f, 18, 3, 30},
 }};
 
 template <typename... Components>
@@ -102,7 +99,7 @@ ECSEngine::EntityID CreateStaircase(ECSEngine::EntityManager<Components...>& ent
     animation.ticksPerFrame = 9;
     entities.AddComponent(vine, animation);
     entities.AddComponent(vine, VineComponent{balance.vineHits, stairs.warningFrames,
-        stairs.attackFrameTicks, stairs.recoveryFrames, stairs.gap / 2.0f + 48.0f});
+        stairs.attackFrameTicks, stairs.recoveryFrames, stairs.gap / 2.0f + 128.0f});
     return vine;
 }
 

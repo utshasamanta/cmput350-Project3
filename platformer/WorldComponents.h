@@ -5,7 +5,9 @@
 
 namespace Game {
 
-enum class CollectibleKind { PowerCore, WalkieTalkie, FirstAid, Compass };
+enum class CollectibleKind {
+    PowerCore, WalkieTalkie, FirstAid, Compass, PortalWalkieTalkie
+};
 
 struct CollectibleComponent {
     CollectibleKind kind{CollectibleKind::PowerCore};
@@ -29,6 +31,8 @@ struct CombatZoneComponent {
     bool bossZone{false};
     int currentWave{0};
     int totalWaves{0};
+    int enemyCount{3};
+    int waveCount{1};
 };
 
 struct PortalComponent {
@@ -46,6 +50,14 @@ struct SporeComponent {
     float baseY{0};
     int lifetime{0};
     int maxLifetime{0};
+};
+
+struct GrabberComponent {
+    float topY{564.0f};
+    float bottomY{684.0f};
+    float speed{2.0f};
+    int direction{-1};
+    int pullFrames{0};
 };
 
 }  // namespace Game

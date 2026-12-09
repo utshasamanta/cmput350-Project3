@@ -24,12 +24,13 @@ inline std::optional<ECSEngine::Rect> VineAttackBox(const VineComponent& vine, s
     if (vine.state != VineState::Attacking) {
         return std::nullopt;
     }
-    // The first two cells extend the vine, and the last cell retracts it.
-    // Only the three frames around full extension can grab Eleven.
+    // The middle frames cover the visible extension and retraction of the vine.
     switch (frame) {
-        case 2: return VineFrameBox(root, sprite, {{38.0f, 63.0f}, 71.0f, 56.0f});
-        case 3: return VineFrameBox(root, sprite, {{34.0f, 26.0f}, 77.0f, 63.0f});
-        case 4: return VineFrameBox(root, sprite, {{32.0f, 49.0f}, 68.0f, 61.0f});
+        case 1: return VineFrameBox(root, sprite, {{36.0f, 82.0f}, 76.0f, 72.0f});
+        case 2: return VineFrameBox(root, sprite, {{32.0f, 45.0f}, 82.0f, 90.0f});
+        case 3: return VineFrameBox(root, sprite, {{28.0f, 8.0f}, 88.0f, 108.0f});
+        case 4: return VineFrameBox(root, sprite, {{28.0f, 30.0f}, 84.0f, 100.0f});
+        case 5: return VineFrameBox(root, sprite, {{34.0f, 68.0f}, 76.0f, 82.0f});
         default: return std::nullopt;
     }
 }

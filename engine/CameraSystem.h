@@ -60,6 +60,19 @@ public:
                     // Clamp the whole player inside the outer camera limits immediately.
                     shift = std::clamp(shift, right - hardRight, left - hardLeft);
                     camera.position.x += shift * camera.worldUnitsPerPixel;
+
+                    const auto windowBounds = window.GetWindowBounds();
+                    const float halfViewWidth =
+                        windowBounds.width * camera.worldUnitsPerPixel / 2.0f;
+                    const float minimumCenter = camera.minWorldX + halfViewWidth;
+                    const float maximumCenter = camera.maxWorldX - halfViewWidth;
+                    if (minimumCenter <= maximumCenter) {
+                        camera.position.x =
+                            std::clamp(camera.position.x, minimumCenter, maximumCenter);
+                    } else {
+                        // A section narrower than the window behaves like one fixed screen.
+                        camera.position.x = (camera.minWorldX + camera.maxWorldX) / 2.0f;
+                    }
                     break;  // This game follows one player.
                 }
             }
