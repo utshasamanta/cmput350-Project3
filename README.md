@@ -1,6 +1,6 @@
 ## Game Overview
 
-Eleven wakes up in the Upside Down without her telekinetic powers. Trapped in UPSIDE DOWN she must navigate dangerous terrain, climb platforms, avoid attacking vines and escape Demogorgons and Vecna until she finds a box of Eggos that restores her powers.
+Eleven wakes up in the Upside Down without her powers. Trapped in UPSIDE DOWN she must navigate dangerous terrain, climb platforms, avoid attacking vines and escape Demogorgons and Vecna until she finds a box of Eggos that restores her powers.
 
 With her powers restored, Eleven can fight back against the Demogorgons. She must defeat the enemies blocking her path and continue exploring the Upside Down until she encounters Vecna.
 
