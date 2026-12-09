@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "AnimationSystem.h"
+#include "CollisionLateSystem.h"
 #include "CollisionSystem.h"
 #include "ECSEngine.h"
 #include "GameComponents.h"
@@ -10,6 +11,7 @@
 #include "InputSystem.h"
 #include "SceneSystems.h"
 #include "MovementSystem.h"
+#include "Staircases.h"
 #include <SFML/Graphics/RenderTexture.hpp>
 #include <SFML/Window/Context.hpp>
 
@@ -21,7 +23,8 @@ using namespace ECSEngine;
         ScoreComponent, RespawnComponent, AnimationComponent, SceneComponent, Game::PlayerComponent, \
         Game::EnemyComponent, Game::ProjectileComponent, Game::CollectibleComponent,               \
         Game::GateComponent, Game::CombatZoneComponent, Game::PortalComponent,                       \
-        Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent
+        Game::ParticleComponent, Game::SporeComponent, Game::GameSessionComponent,                  \
+        Game::VineComponent
 
 class TestEngine : public EngineView<TEST_COMPONENTS>, public SceneView<TEST_COMPONENTS> {
 public:
@@ -840,6 +843,192 @@ void TestLoopingAndOneShotAnimations() {
           "Non-looping animation should stop on its final frame");
 }
 
+// AI-assisted: use the actual movement and collision systems for every required jump.
+void TestStaircaseJumps() {
+    for (const auto& stairs : Game::kStaircases) {
+        TestEngine engine;
+        auto& entities = engine.entities;
+        Game::CreateStaircase(entities, {}, {}, stairs);
+        const auto floor = entities.CreateEntity("floor");
+        entities.AddComponent(floor, LocationComponent{{0.0f, Game::kStairFloor}});
+        CollisionComponent solid{};
+        solid.staticEntity = true;
+        solid.collisionBox = {{0.0f, 0.0f}, 6144.0f, 64.0f};
+        entities.AddComponent(floor, solid);
+
+        const auto player = entities.CreateEntity("jumper");
+        entities.AddComponent(player, LocationComponent{});
+        entities.AddComponent(player, MovementComponent{});
+        entities.AddComponent(player, InputComponent{player});
+        entities.AddComponent(player, GravityComponent{{0.0f, 1.0f}});
+        CollisionComponent body{};
+        body.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+        body.onGround = true;
+        entities.AddComponent(player, body);
+        engine.sounds.RegisterSound("assets/sfx_jump-high.ogg", "jumpLong");
+
+        CollisionLateSystem<TEST_COMPONENTS> previousBoxes;
+        InputSystem<TEST_COMPONENTS> input;
+        GravitySystem<TEST_COMPONENTS> gravity;
+        MovementSystem<TEST_COMPONENTS> movement;
+        CollisionSystem<TEST_COMPONENTS> collision;
+        const auto jump = [&](float edgeX, float takeoffY, float targetX, float targetY) {
+            auto& keys = entities.GetComponent<InputComponent>(player);
+            keys = InputComponent{player};
+            keys.keydown[Key::Right] = true;
+            keys.keydown[Key::Space] = true;
+            entities.GetComponent<LocationComponent>(player).loc = {edgeX - 90.0f, takeoffY - 120.0f};
+            entities.GetComponent<MovementComponent>(player).velocity = {};
+            entities.GetComponent<CollisionComponent>(player) = body;
+            for (int frame = 0; frame < 60; ++frame) {
+                const float center = entities.GetComponent<LocationComponent>(player).loc.x + 64.0f;
+                if (center >= targetX + 8.0f) {
+                    keys.keydown[Key::Right] = false;
+                }
+                previousBoxes.Run(&engine, &engine);
+                input.Run(&engine, &engine);
+                gravity.Run(&engine, &engine);
+                movement.Run(&engine, &engine);
+                collision.Run(&engine, &engine);
+                keys.lastKeydown = keys.keydown;
+                const auto box = Game::GetWorldBox(entities, player);
+                if (entities.GetComponent<CollisionComponent>(player).onGround &&
+                    box.topLeft.x + box.width > targetX && box.topLeft.y + box.height == targetY) {
+                    return true;
+                }
+            }
+            const auto box = Game::GetWorldBox(entities, player);
+            std::cerr << "Jump from edge " << edgeX << " at " << takeoffY << " to " << targetX
+                      << " at " << targetY << " finished at " << box.topLeft.x + box.width
+                      << ", " << box.topLeft.y + box.height << '\n';
+            return false;
+        };
+
+        float x = stairs.startX;
+        float previousY = Game::kStairFloor;
+        for (const int height : stairs.left) {
+            if (height == 0) {
+                break;
+            }
+            const float y = Game::kStairFloor - height * Game::kStairTileSize;
+            if (y < previousY) {
+                Check(jump(x, previousY, x, y), "Every stair rise should be reachable without a dash");
+            }
+            previousY = y;
+            x += Game::kStairTileSize;
+        }
+        const float rightX = x + stairs.gap;
+        const float rightY = Game::kStairFloor - stairs.right.front() * Game::kStairTileSize;
+        Check(jump(x, previousY, rightX, rightY), "Every vine gap should be crossable without a dash");
+        if (stairs.right.front() >= 3) {
+            const float ledgeX = rightX - Game::kStairTileSize;
+            const float ledgeY = Game::kStairFloor - 2.0f * Game::kStairTileSize;
+            Check(jump(ledgeX, Game::kStairFloor, ledgeX, ledgeY) && jump(rightX, ledgeY, rightX, rightY),
+                  "The rescue ledge should give players a way out of a deep gap");
+        } else {
+            Check(jump(rightX, Game::kStairFloor, rightX, rightY),
+                  "The early gap should remain escapable before Eleven unlocks her powers");
+        }
+    }
+}
+
+// AI-assisted: verify the vine's sprite frames, damage timing, grab, and defeat.
+void TestVineAttackAndDefeat() {
+    TestEngine engine;
+    auto& entities = engine.entities;
+    Game::GameAssets assets;
+    assets.vineIdleFrames = {1, 2, 3, 4};
+    assets.vineAttackFrames = {5, 6, 7, 8, 9, 10};
+    assets.vineDeathFrames = {11, 12, 13, 14, 15};
+    const auto vineID = Game::CreateStaircase(entities, assets, {}, Game::kStaircases.front());
+    const auto root = entities.GetComponent<LocationComponent>(vineID).loc;
+    auto& vine = entities.GetComponent<Game::VineComponent>(vineID);
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, LocationComponent{{root.x - 72.0f, root.y - 246.0f}});
+    entities.AddComponent(player, MovementComponent{});
+    entities.AddComponent(player, GravityComponent{{0.0f, 1.0f}});
+    entities.AddComponent(player, InputComponent{player});
+    entities.AddComponent(player, AnimationComponent{});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    CollisionComponent body{};
+    body.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
+    entities.AddComponent(player, body);
+    const auto session = entities.CreateEntity("session");
+    entities.AddComponent(session, SceneComponent{SceneMode::Playing});
+    entities.AddComponent(session, Game::GameSessionComponent{player, 0, 0, 0});
+
+    Game::GameLogicSystem<TEST_COMPONENTS> logic(assets, {});
+    AnimationSystem<TEST_COMPONENTS> animation;
+    InputSystem<TEST_COMPONENTS> input;
+    auto& playerState = entities.GetComponent<Game::PlayerComponent>(player);
+    logic.Run(&engine, &engine);
+    Check(vine.state == Game::VineState::Warning && playerState.health == 5 &&
+              entities.GetComponent<SpriteComponent>(vineID).tint != sf::Color::White,
+          "A nearby player should see a safe red warning");
+    for (int frame = 0; frame < vine.warningFrames; ++frame) {
+        logic.Run(&engine, &engine);
+    }
+    Check(vine.state == Game::VineState::Attacking &&
+              entities.GetComponent<AnimationComponent>(vineID).frames[0] == assets.vineAttackFrames[0],
+          "The warning should lead into the registered attack animation");
+    for (int frame = 0; frame < 2 * vine.attackFrameTicks - 1; ++frame) {
+        animation.Run(&engine, &engine);
+        logic.Run(&engine, &engine);
+    }
+    Check(playerState.health == 5, "The first two attack frames should leave the player unharmed");
+    animation.Run(&engine, &engine);
+    logic.Run(&engine, &engine);
+    auto& keys = entities.GetComponent<InputComponent>(player);
+    Check(playerState.health == 4 && keys.movementLockFrames > 0 &&
+              playerState.animationState == Game::AnimationState::TakingDamage,
+          "An extending tip should deal one damage and start the grab and hurt animation");
+    const int grabFrames = keys.movementLockFrames;
+    keys.keydown[Key::Right] = true;
+    for (int frame = 0; frame < grabFrames; ++frame) {
+        input.Run(&engine, &engine);
+        animation.Run(&engine, &engine);
+        logic.Run(&engine, &engine);
+    }
+    Check(keys.movementLockFrames == 0 && entities.GetComponent<MovementComponent>(player).velocity.x < 0 &&
+              playerState.health == 4 && playerState.invulnerabilityFrames > 0,
+          "A grab should release toward the nearer ledge and share damage invulnerability");
+
+    for (int frame = 0; frame < 6 * vine.attackFrameTicks - 2 * vine.attackFrameTicks - grabFrames; ++frame) {
+        animation.Run(&engine, &engine);
+        logic.Run(&engine, &engine);
+    }
+    Check(vine.state == Game::VineState::Recovering && vine.framesLeft == vine.recoveryFrames,
+          "The vine should retract and enter its cooldown");
+    const auto sprite = entities.GetComponent<SpriteComponent>(vineID);
+    Check(sprite.bounds.topLeft.y + sprite.bounds.height == 0.0f &&
+              entities.GetComponent<LocationComponent>(vineID).loc.y == root.y,
+          "Changing animations should keep the vine rooted to the floor");
+
+    const auto fireAtRoot = [&]() {
+        const auto shot = entities.CreateEntity("projectile");
+        entities.AddComponent(shot, LocationComponent{{root.x - 20.0f, root.y - 60.0f}});
+        entities.AddComponent(shot, SpriteComponent{1, {{0.0f, 0.0f}, 40.0f, 40.0f}, true});
+        entities.AddComponent(shot, Game::ProjectileComponent{});
+        logic.Run(&engine, &engine);
+        return shot;
+    };
+    const auto unpowered = fireAtRoot();
+    Check(vine.health == 2, "Eleven should not be able to defeat a vine before the Eggos");
+    entities.RemoveEntity(unpowered);
+    playerState.hasPowers = true;
+    fireAtRoot();
+    Check(vine.health == 1, "One powered projectile should damage the vine");
+    fireAtRoot();
+    Check(vine.state == Game::VineState::Dead &&
+              entities.GetComponent<AnimationComponent>(vineID).frames[0] == assets.vineDeathFrames[0],
+          "The second powered projectile should disable the vine and start its death frames");
+    for (int frame = 0; frame < 30; ++frame) {
+        animation.Run(&engine, &engine);
+        logic.Run(&engine, &engine);
+    }
+    Check(!entities.IsValid(vineID), "The vine should be removed after the death animation");
+}
+
 template <std::size_t FrameCount>
 void RegisterStrip(SpriteManager& sprites, const std::string& path,
                    unsigned int width, unsigned int height) {
@@ -896,6 +1085,13 @@ void TestCustomAssetAtlasFits() {
             path.find("assets/backgrounds/") == 0 ? 1024U : 384U;
         static_cast<void>(sprites.RegisterTexture(path, rect, maxDimension));
     }
+    static_cast<void>(sprites.RegisterTexture("assets/environment/terrain_top.png",
+        {{0.0f, 0.0f}, 64.0f, 64.0f}));
+    static_cast<void>(sprites.RegisterTexture("assets/environment/terrain_block.png",
+        {{179.0f, 358.0f}, 896.0f, 896.0f}, 128U));
+    RegisterStrip<4>(sprites, "assets/enemies/vine_idle.png", 512, 256);
+    RegisterStrip<6>(sprites, "assets/enemies/vine_attack.png", 768, 256);
+    RegisterStrip<5>(sprites, "assets/enemies/vine_death.png", 640, 256);
 
     sprites.Finalize();
     Check(sprites.GetTexture(0).getSize().x <= sf::Texture::getMaximumSize(),
@@ -1025,6 +1221,8 @@ int main() {
     TestEnemiesWaitForPowerPickup();
     TestCollectiblesAndStoryGatedPortal();
     TestLoopingAndOneShotAnimations();
+    TestStaircaseJumps();
+    TestVineAttackAndDefeat();
     TestCustomAssetAtlasFits();
     TestShaderFilesLoad();
     TestWindowResizeKeepsGameFraming();

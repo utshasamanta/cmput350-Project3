@@ -50,6 +50,14 @@ public:
 
             auto& movement = entityManager.template GetComponent<MovementComponent>(controlledID);
 
+            if (input.movementLockFrames > 0) {
+                if (--input.movementLockFrames == 0) {
+                    movement.velocity = input.releaseVelocity;
+                    input.releaseVelocity = {};
+                }
+                continue;
+            }
+
             const auto& collision = entityManager.template GetComponent<CollisionComponent>(controlledID);
             const bool left = input.keydown[Key::Left] || input.keydown[Key::A];
             const bool right = input.keydown[Key::Right] || input.keydown[Key::D];

@@ -23,6 +23,8 @@ struct InputComponent {
     int wallJumpFrames;
     int wallSide;
     int dropThroughFrames;
+    int movementLockFrames{0};
+    Point2D releaseVelocity{};
     std::bitset<sf::Keyboard::ScancodeCount> keydown;
     std::bitset<sf::Keyboard::ScancodeCount> lastKeydown;
 };

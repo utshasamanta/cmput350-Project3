@@ -37,6 +37,7 @@
 #include "SpriteComponent.h"
 #include "SpriteManager.h"
 #include "SpriteSystem.h"
+#include "Staircases.h"
 
 std::string gResourcePath = "assets/";
 
@@ -303,6 +304,11 @@ Game::GameAssets RegisterGameAssets(ECSEngine::SpriteManager& sprites,
     assets.compassSprite = sprites.RegisterTexture(
         gResourcePath + "collectibles/compass.png",
         {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
+    assets.terrainTop = sprites.RegisterTexture(gResourcePath + "environment/terrain_top.png",
+        {{0.0f, 0.0f}, 64.0f, 64.0f});
+    // Repeat the root-filled body below the top tile without the road stripe.
+    assets.terrainBlock = sprites.RegisterTexture(gResourcePath + "environment/terrain_block.png",
+        {{179.0f, 358.0f}, 896.0f, 896.0f}, 128U);
     assets.projectileShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/psychic_glow.frag");
     assets.portalShader = shaders.RegisterFragmentShader(
@@ -450,7 +456,19 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
     // Load the custom environment map; the sky map used the professor's art.
     const float mapBottom =
         LoadMap(entityManager, sprites, gResourcePath, "world.map", assets.platformSprite);
+    // AI-assisted: pack the 128x256 vine cells after the larger sheets and map tiles.
+    assets.vineIdleFrames = RegisterHorizontalStrip<4>(
+        sprites, gResourcePath + "enemies/vine_idle.png", 512, 256);
+    assets.vineAttackFrames = RegisterHorizontalStrip<6>(
+        sprites, gResourcePath + "enemies/vine_attack.png", 768, 256);
+    assets.vineDeathFrames = RegisterHorizontalStrip<5>(
+        sprites, gResourcePath + "enemies/vine_death.png", 640, 256);
     sprites.Finalize();
+
+    const Game::GameBalance balance;
+    for (const auto& stairs : Game::kStaircases) {
+        Game::CreateStaircase(entityManager, assets, balance, stairs);
+    }
 
     CreateParallaxLayers(entityManager, assets);
     CreateEnvironmentArt(entityManager, assets);
@@ -489,7 +507,7 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
 
     const auto snack = CreateCollectible(
         entityManager, "eggo-box", assets.powerCoreSprite,
-        Game::CollectibleKind::PowerCore, {930.0f, 568.0f}, 0.3f);
+        Game::CollectibleKind::PowerCore, {1280.0f, 568.0f}, 0.3f);
     CreateCollectible(entityManager, "walkie-talkie", assets.walkieTalkieSprite,
                       Game::CollectibleKind::WalkieTalkie, {2260.0f, 449.0f}, 1.8f);
     CreateCollectible(entityManager, "first-aid-kit", assets.firstAidSprite,
@@ -498,11 +516,11 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
                       Game::CollectibleKind::Compass, {2580.0f, 385.0f}, 4.1f);
 
     CreateCombatZone(entityManager, assets.gateSprite, 0, 1200.0f, 1700.0f, false);
-    CreateCombatZone(entityManager, assets.gateSprite, 1, 1950.0f, 2450.0f, false);
-    CreateCombatZone(entityManager, assets.gateSprite, 2, 2700.0f, 3250.0f, true);
+    CreateCombatZone(entityManager, assets.gateSprite, 1, 2528.0f, 3936.0f, false);
+    CreateCombatZone(entityManager, assets.gateSprite, 2, 4864.0f, 5440.0f, true);
 
     const auto portal = entityManager.CreateEntity("rift-portal");
-    entityManager.AddComponent(portal, ECSEngine::LocationComponent{{3860.0f, 404.0f}});
+    entityManager.AddComponent(portal, ECSEngine::LocationComponent{{5696.0f, 404.0f}});
     ECSEngine::SpriteComponent portalSprite{
         assets.portalFrames[0], {{0.0f, 0.0f}, 160.0f, 428.0f}, true};
     portalSprite.layer = 4;
@@ -551,7 +569,7 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
     sm.AddSystem(std::make_unique<ECSEngine::MovementSystem<GAME_COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::CollisionSystem<GAME_COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::AnimationSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<Game::GameLogicSystem<GAME_COMPONENTS>>(assets, Game::GameBalance{}));
+    sm.AddSystem(std::make_unique<Game::GameLogicSystem<GAME_COMPONENTS>>(assets, balance));
     sm.AddSystem(std::make_unique<ECSEngine::CameraSystem<GAME_COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::SpriteSystem<GAME_COMPONENTS>>());
     sm.AddSystem(std::make_unique<ECSEngine::SpawnSystem<GAME_COMPONENTS>>());

@@ -29,4 +29,16 @@ struct EnemyComponent {
 
 struct ProjectileComponent { int direction{1}; int damage{1}; int lifetime{kProjectileLifetimeFrames}; };
 
+enum class VineState { Idle, Warning, Attacking, Recovering, Dead };
+
+struct VineComponent {
+    int health{2};
+    int warningFrames{30};
+    int attackFrameTicks{5};
+    int recoveryFrames{90};
+    float triggerRange{128.0f};
+    VineState state{VineState::Idle};
+    int framesLeft{0};
+};
+
 }  // namespace Game
