@@ -41,17 +41,16 @@
 
 std::string gResourcePath = "assets/";
 
+using SceneEntities = ECSEngine::EntityManager<GAME_COMPONENTS>;
+
 struct TileDefinition {
     ECSEngine::SpriteID spriteID;
-    ECSEngine::Rect spriteBounds;
     ECSEngine::Rect collisionBounds;
 };
 
-float LoadMap(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
-              ECSEngine::SpriteManager& sprites,
+float LoadMap(SceneEntities& entities, ECSEngine::SpriteManager& sprites,
               const std::string& path, const std::string& file,
               ECSEngine::SpriteID platformSprite) {
-                
     std::ifstream input(path + file);
 
     if (!input) {
@@ -96,8 +95,6 @@ float LoadMap(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
         definition.spriteID = sprites.RegisterTexture(
             path + textureFile, {{sourceX, sourceY}, sourceWidth, sourceHeight}, 384U);
 
-        definition.spriteBounds = {{0.0f, 0.0f}, sourceWidth, sourceHeight};
-
         if (dictionaryType == 2) {
             entry >> definition.collisionBounds.topLeft.x >> definition.collisionBounds.topLeft.y >>
                 definition.collisionBounds.width >> definition.collisionBounds.height;
@@ -132,6 +129,7 @@ float LoadMap(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
 
         for (std::size_t column = 0; column < mapWidth; ++column) {
             const char symbol = column < line.size() ? line[column] : '.';
+            // Draw a run of '=' tiles as one platform with separate collision tiles.
             if (dictionaryType == 2 && symbol == '=') {
                 const std::size_t startColumn = column;
                 std::size_t endColumn = column;
@@ -149,11 +147,13 @@ float LoadMap(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
                 const auto platform = entities.CreateEntity("floating-platform-art");
                 entities.AddComponent(platform, ECSEngine::LocationComponent{{x, y - surfaceOffset}});
 
-                ECSEngine::SpriteComponent platformSpriteComponent{platformSprite, {{0.0f, 0.0f}, width, width / 2.0f}, true};
-                platformSpriteComponent.layer = 1;
-                entities.AddComponent(platform, platformSpriteComponent);
+                ECSEngine::SpriteComponent platformArt{
+                    platformSprite, {{0.0f, 0.0f}, width, width / 2.0f}, true};
+                platformArt.layer = 1;
+                entities.AddComponent(platform, platformArt);
 
-                for (std::size_t platformColumn = startColumn; platformColumn <= endColumn; ++platformColumn) {
+                for (std::size_t platformColumn = startColumn;
+                     platformColumn <= endColumn; ++platformColumn) {
                     const float tileX = originX + static_cast<float>(platformColumn) * tileWidth;
                     const auto platformTile = entities.CreateEntity("floating-platform-collision");
 
@@ -184,14 +184,12 @@ float LoadMap(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
             const TileDefinition& tile = tileIterator->second;
 
             const float x = originX + column * tileWidth;
-
             const float y = originY + row * tileHeight;
-
             const auto entity = entities.CreateEntity(std::string("map-") + symbol);
-
             entities.AddComponent(entity, ECSEngine::LocationComponent{{x, y}});
 
-            ECSEngine::SpriteComponent tileSprite{tile.spriteID, {{0.0f, 0.0f}, tileWidth, tileHeight}, true};
+            ECSEngine::SpriteComponent tileSprite{
+                tile.spriteID, {{0.0f, 0.0f}, tileWidth, tileHeight}, true};
 
             if (dictionaryType == 1) {
                 tileSprite.layer = row < 2 ? -24 : (row == 2 ? -23 : -22);
@@ -218,13 +216,14 @@ float LoadMap(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
 
                 entities.AddComponent(entity, collision);
             }
-
         }
     }
 
     return originY + static_cast<float>(mapHeight) * tileHeight;
 }
 
+// AI-assisted: register each frame as an atlas region. Adjacent frame edges
+// use the same calculation so strips with uneven widths split cleanly.
 template <std::size_t FrameCount>
 std::array<ECSEngine::SpriteID, FrameCount> RegisterHorizontalStrip(
     ECSEngine::SpriteManager& sprites, const std::string& path, unsigned int width,
@@ -233,9 +232,10 @@ std::array<ECSEngine::SpriteID, FrameCount> RegisterHorizontalStrip(
     for (std::size_t frame = 0; frame < FrameCount; ++frame) {
         const auto left = static_cast<unsigned int>(frame) * width / FrameCount;
         const auto right = static_cast<unsigned int>(frame + 1) * width / FrameCount;
-        frames[frame] = sprites.RegisterTexture(
-            path, {{static_cast<float>(left), 0.0f}, static_cast<float>(right - left),
-                   static_cast<float>(height)});
+        const ECSEngine::Rect sourceRect{
+            {static_cast<float>(left), 0.0f},
+            static_cast<float>(right - left), static_cast<float>(height)};
+        frames[frame] = sprites.RegisterTexture(path, sourceRect);
     }
     return frames;
 }
@@ -306,18 +306,19 @@ Game::GameAssets RegisterGameAssets(ECSEngine::SpriteManager& sprites,
         {{0.0f, 0.0f}, 1254.0f, 1254.0f}, 384U);
     assets.terrainTop = sprites.RegisterTexture(gResourcePath + "environment/terrain_top.png",
         {{0.0f, 0.0f}, 64.0f, 64.0f});
-    // Repeat the root-filled body below the top tile without the road stripe.
+    // AI-assisted: crop the root texture so the road stripe only appears at the top.
     assets.terrainBlock = sprites.RegisterTexture(gResourcePath + "environment/terrain_block.png",
         {{179.0f, 358.0f}, 896.0f, 896.0f}, 128U);
     assets.projectileShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/psychic_glow.frag");
+    // AI-assisted: the portal shader needs the atlas rectangle for the current frame.
     assets.portalShader = shaders.RegisterFragmentShader(
         gResourcePath + "shaders/portal_distortion.frag",
         ECSEngine::ShaderTextureMode::SpriteRegion);
     return assets;
 }
 
-ECSEngine::EntityID CreateGate(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
+ECSEngine::EntityID CreateGate(SceneEntities& entities,
                                ECSEngine::SpriteID spriteID, float x) {
     const auto id = entities.CreateEntity("gate");
     entities.AddComponent(id, ECSEngine::LocationComponent{{x, 0.0f}});
@@ -330,7 +331,7 @@ ECSEngine::EntityID CreateGate(ECSEngine::EntityManager<GAME_COMPONENTS>& entiti
     return id;
 }
 
-void CreateCombatZone(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
+void CreateCombatZone(SceneEntities& entities,
                       ECSEngine::SpriteID gateSprite, int zoneIndex,
                       float startX, float endX, bool bossZone,
                       int enemyCount, int waveCount) {
@@ -343,7 +344,7 @@ void CreateCombatZone(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
                                       enemyCount, waveCount});
 }
 
-void CreateParallaxLayers(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
+void CreateParallaxLayers(SceneEntities& entities,
                           const Game::GameAssets& assets) {
     constexpr std::array<float, 3> factors{0.2f, 0.5f, 0.8f};
     constexpr std::array<int, 3> layers{-30, -29, -28};
@@ -362,7 +363,7 @@ void CreateParallaxLayers(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
     }
 }
 
-void CreateEnvironmentArt(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
+void CreateEnvironmentArt(SceneEntities& entities,
                           const Game::GameAssets& assets) {
     const std::array<ECSEngine::Point2D, 5> vinePositions{{
         {180.0f, 380.0f}, {420.0f, 500.0f}, {1850.0f, 355.0f},
@@ -379,7 +380,7 @@ void CreateEnvironmentArt(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
 }
 
 ECSEngine::EntityID CreateCollectible(
-    ECSEngine::EntityManager<GAME_COMPONENTS>& entities, const std::string& name,
+    SceneEntities& entities, const std::string& name,
     ECSEngine::SpriteID spriteID, Game::CollectibleKind kind,
     ECSEngine::Point2D position, float phase) {
     const auto id = entities.CreateEntity(name);
@@ -392,7 +393,7 @@ ECSEngine::EntityID CreateCollectible(
     return id;
 }
 
-void CreateSpores(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
+void CreateSpores(SceneEntities& entities,
                   const Game::GameAssets& assets) {
     std::mt19937 generator(350);
     std::uniform_real_distribution<float> xPosition(0.0f, 4500.0f);
@@ -421,7 +422,7 @@ void CreateSpores(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
     }
 }
 
-void CreateGrabber(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
+void CreateGrabber(SceneEntities& entities,
                    const Game::GameAssets& assets) {
     const auto id = entities.CreateEntity("grabber");
     entities.AddComponent(id, ECSEngine::LocationComponent{{576.0f, 684.0f}});
@@ -433,8 +434,7 @@ void CreateGrabber(ECSEngine::EntityManager<GAME_COMPONENTS>& entities,
     entities.AddComponent(id, Game::GrabberComponent{});
 }
 
-std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreatePauseScene(
-    ECSEngine::EngineView<GAME_COMPONENTS>& engine) {
+std::shared_ptr<Game::Scene> CreatePauseScene(Game::EngineView& engine) {
     auto scene = engine.MakeScene();
     auto& entities = scene->GetEntityManager();
     const auto input = entities.CreateEntity("pause-input");
@@ -444,11 +444,68 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreatePauseScene(
     return scene;
 }
 
-std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
-    ECSEngine::EngineView<GAME_COMPONENTS>& engine) {
+// AI-assisted cleanup: keep entity setup separate from the scene layout.
+ECSEngine::EntityID CreatePlayer(SceneEntities& entities, const Game::GameAssets& assets,
+                               ECSEngine::Point2D playerStart) {
+    const auto player = entities.CreateEntity("player");
+    entities.AddComponent(player, ECSEngine::LocationComponent{playerStart});
+    entities.AddComponent(player, ECSEngine::MovementComponent{{0.0f, 0.0f}});
+    ECSEngine::SpriteComponent playerSprite{
+        assets.idleFrames[0], {{0.0f, 4.0f}, 128.0f, 128.0f}, true};
+    playerSprite.layer = 10;
+    entities.AddComponent(player, playerSprite);
+    entities.AddComponent(player, ECSEngine::GravityComponent{{0.0f, 1.0f}});
+
+    ECSEngine::CollisionComponent playerCollision{};
+    playerCollision.staticEntity = false;
+    playerCollision.doesDamage = false;
+    const ECSEngine::Rect hitbox{{40.0f, 25.0f}, 48.0f, 95.0f};
+    playerCollision.collisionBox = hitbox;
+    playerCollision.previousCollisionBox = {
+        {
+            playerStart.x + hitbox.topLeft.x,
+            playerStart.y + hitbox.topLeft.y
+        },
+        hitbox.width,
+        hitbox.height
+    };
+
+    entities.AddComponent(player, playerCollision);
+    entities.AddComponent(player, ECSEngine::InputComponent{player});
+    entities.AddComponent(player, ECSEngine::RespawnComponent{playerStart});
+    entities.AddComponent(player, ECSEngine::CameraFollower{player});
+    entities.AddComponent(player, Game::PlayerComponent{});
+    entities.AddComponent(player, ECSEngine::AnimationComponent{});
+    Game::SetAnimation(entities, player, assets, Game::AnimationState::Idle, true);
+    return player;
+}
+
+// AI-assisted refactor of the portal setup. Its animation stays paused until it opens.
+ECSEngine::EntityID CreatePortal(SceneEntities& entities, const Game::GameAssets& assets) {
+    const auto portal = entities.CreateEntity("rift-portal");
+    entities.AddComponent(portal, ECSEngine::LocationComponent{{3860.0f, 468.0f}});
+    ECSEngine::SpriteComponent portalSprite{
+        assets.portalFrames[0], {{0.0f, 0.0f}, 160.0f, 428.0f}, true};
+    portalSprite.layer = 4;
+    portalSprite.shaderID = assets.portalShader;
+    portalSprite.tint = sf::Color(255, 255, 255, 90);
+    entities.AddComponent(portal, portalSprite);
+    ECSEngine::AnimationComponent portalAnimation;
+    std::copy(assets.portalFrames.begin(), assets.portalFrames.end(),
+              portalAnimation.frames.begin());
+    portalAnimation.frameCount = assets.portalFrames.size();
+    portalAnimation.ticksPerFrame = 5;
+    portalAnimation.loop = true;
+    portalAnimation.playing = false;
+    entities.AddComponent(portal, portalAnimation);
+    entities.AddComponent(portal, Game::PortalComponent{false});
+    return portal;
+}
+
+std::shared_ptr<Game::Scene> CreateGameScene(Game::EngineView& engine) {
     auto scene = engine.MakeScene();
-    auto& sm = scene->GetSystemManager();
-    auto& entityManager = scene->GetEntityManager();
+    auto& systems = scene->GetSystemManager();
+    auto& entities = scene->GetEntityManager();
     auto& sprites = scene->GetSpriteManager();
     auto& shaders = scene->GetShaderManager();
     auto& sounds = scene->GetSoundManager();
@@ -462,15 +519,18 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
     sounds.RegisterSound(gResourcePath + "sfx_gem.ogg", "collect");
     sounds.RegisterSound(gResourcePath + "footstep_snow_001.ogg", "wall");
     sounds.RegisterSound(gResourcePath + "nearportal.ogg", "nearportal");
-    sounds.RegisterSound(gResourcePath + "Stranger_Things_-_Stranger_Things_-_Original_Soundtrack_Vol._1_(mp3.pm).ogg", "backgroundMusic");
-    sounds.GetSound("backgroundMusic").setLooping(true);
-    sounds.GetSound("backgroundMusic").setVolume(20.f);
-    sounds.GetSound("backgroundMusic").play();
+    sounds.RegisterSound(
+        gResourcePath + "Stranger_Things_-_Stranger_Things_-_Original_Soundtrack_Vol._1_(mp3.pm).ogg",
+        "backgroundMusic");
+    auto& backgroundMusic = sounds.GetSound("backgroundMusic");
+    backgroundMusic.setLooping(true);
+    backgroundMusic.setVolume(20.f);
+    backgroundMusic.play();
 
     auto assets = RegisterGameAssets(sprites, shaders);
     // Load the custom environment map; the sky map used the professor's art.
     const float mapBottom =
-        LoadMap(entityManager, sprites, gResourcePath, "world.map", assets.platformSprite);
+        LoadMap(entities, sprites, gResourcePath, "world.map", assets.platformSprite);
     // AI-assisted: pack the 128x256 vine cells after the larger sheets and map tiles.
     assets.vineIdleFrames = RegisterHorizontalStrip<4>(
         sprites, gResourcePath + "enemies/vine_idle.png", 512, 256);
@@ -482,88 +542,43 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
 
     const Game::GameBalance balance;
     for (const auto& stairs : Game::kStaircases) {
-        Game::CreateStaircase(entityManager, assets, balance, stairs);
+        Game::CreateStaircase(entities, assets, balance, stairs);
     }
 
-    CreateParallaxLayers(entityManager, assets);
-    CreateEnvironmentArt(entityManager, assets);
-    CreateSpores(entityManager, assets);
+    CreateParallaxLayers(entities, assets);
+    CreateEnvironmentArt(entities, assets);
+    CreateSpores(entities, assets);
 
-    const ECSEngine::Point2D playerStart{128.0f, 584.0f};
-    auto player = entityManager.CreateEntity("player");
-    entityManager.AddComponent(player, ECSEngine::LocationComponent{playerStart});
-    entityManager.AddComponent(player, ECSEngine::MovementComponent{{0.0f, 0.0f}});
-    ECSEngine::SpriteComponent playerSprite{
-        assets.idleFrames[0], {{0.0f, 4.0f}, 128.0f, 128.0f}, true};
-    playerSprite.layer = 10;
-    entityManager.AddComponent(player, playerSprite);
-    entityManager.AddComponent(player, ECSEngine::GravityComponent{{0.0f, 1.0f}});
-
-    ECSEngine::CollisionComponent playerCollision{};
-    playerCollision.staticEntity = false;
-    playerCollision.doesDamage = false;
-    playerCollision.collisionBox = {{40.0f, 25.0f}, 48.0f, 95.0f};
-    playerCollision.previousCollisionBox = {
-        {
-            playerStart.x + playerCollision.collisionBox.topLeft.x,
-            playerStart.y + playerCollision.collisionBox.topLeft.y
-        },
-        playerCollision.collisionBox.width,
-        playerCollision.collisionBox.height
-    };
-
-    entityManager.AddComponent(player, playerCollision);
-    entityManager.AddComponent(player, ECSEngine::InputComponent{player});
-    entityManager.AddComponent(player, ECSEngine::RespawnComponent{playerStart});
-    entityManager.AddComponent(player, ECSEngine::CameraFollower{player});
-    entityManager.AddComponent(player, Game::PlayerComponent{});
-    entityManager.AddComponent(player, ECSEngine::AnimationComponent{});
-    Game::SetAnimation(entityManager, player, assets, Game::AnimationState::Idle, true);
+    const auto player = CreatePlayer(entities, assets, {128.0f, 584.0f});
 
     const auto snack = CreateCollectible(
-        entityManager, "eggo-box", assets.powerCoreSprite,
+        entities, "eggo-box", assets.powerCoreSprite,
         Game::CollectibleKind::PowerCore, {1664.0f, 256.0f}, 0.3f);
-    CreateCollectible(entityManager, "first-aid-kit", assets.firstAidSprite,
+    CreateCollectible(entities, "first-aid-kit", assets.firstAidSprite,
                       Game::CollectibleKind::FirstAid, {1600.0f, 632.0f}, 3.2f);
-    CreateCollectible(entityManager, "compass", assets.compassSprite,
+    CreateCollectible(entities, "compass", assets.compassSprite,
                       Game::CollectibleKind::Compass, {2752.0f, 256.0f}, 4.1f);
-    CreateCollectible(entityManager, "boss-first-aid", assets.firstAidSprite,
+    CreateCollectible(entities, "boss-first-aid", assets.firstAidSprite,
                       Game::CollectibleKind::FirstAid, {3456.0f, 384.0f}, 5.0f);
 
-    CreateCombatZone(entityManager, assets.gateSprite, 0, 1024.0f, 2048.0f, false, 2, 1);
-    CreateCombatZone(entityManager, assets.gateSprite, 1, 2048.0f, 3072.0f, false, 3, 1);
-    CreateCombatZone(entityManager, assets.gateSprite, 2, 3072.0f, 4096.0f, true, 1, 1);
+    CreateCombatZone(entities, assets.gateSprite, 0, 1024.0f, 2048.0f, false, 2, 1);
+    CreateCombatZone(entities, assets.gateSprite, 1, 2048.0f, 3072.0f, false, 3, 1);
+    CreateCombatZone(entities, assets.gateSprite, 2, 3072.0f, 4096.0f, true, 1, 1);
 
-    const auto portal = entityManager.CreateEntity("rift-portal");
-    entityManager.AddComponent(portal, ECSEngine::LocationComponent{{3860.0f, 468.0f}});
-    ECSEngine::SpriteComponent portalSprite{
-        assets.portalFrames[0], {{0.0f, 0.0f}, 160.0f, 428.0f}, true};
-    portalSprite.layer = 4;
-    portalSprite.shaderID = assets.portalShader;
-    portalSprite.tint = sf::Color(255, 255, 255, 90);
-    entityManager.AddComponent(portal, portalSprite);
-    ECSEngine::AnimationComponent portalAnimation;
-    std::copy(assets.portalFrames.begin(), assets.portalFrames.end(),
-              portalAnimation.frames.begin());
-    portalAnimation.frameCount = assets.portalFrames.size();
-    portalAnimation.ticksPerFrame = 5;
-    portalAnimation.loop = true;
-    portalAnimation.playing = false;
-    entityManager.AddComponent(portal, portalAnimation);
-    entityManager.AddComponent(portal, Game::PortalComponent{false});
+    const auto portal = CreatePortal(entities, assets);
 
-    const auto session = entityManager.CreateEntity("game-session");
-    entityManager.AddComponent(
+    const auto session = entities.CreateEntity("game-session");
+    entities.AddComponent(
         session, ECSEngine::SceneComponent{ECSEngine::SceneMode::Playing});
     // A lower camera center places the level slightly lower on the screen.
     const ECSEngine::Point2D cameraStart{512.0f, 576.0f};
-    const auto camera = entityManager.CreateEntity("camera");
-    entityManager.AddComponent(camera, ECSEngine::CameraComponent{
+    const auto camera = entities.CreateEntity("camera");
+    entities.AddComponent(camera, ECSEngine::CameraComponent{
         cameraStart, 1.0f,
         {{102.4f, 0.0f}, 819.2f, 768.0f},
         {{307.2f, 0.0f}, 409.6f, 768.0f}, 0.08f,
         0.0f, 4096.0f});
-    entityManager.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
+    entities.AddComponent(camera, ECSEngine::CameraShake{0, {0.0f, 0.0f}});
 
     Game::GameSessionComponent sessionData{};
     sessionData.player = player;
@@ -572,25 +587,25 @@ std::shared_ptr<ECSEngine::SceneView<GAME_COMPONENTS>> CreateGameScene(
     sessionData.fallRespawnY = mapBottom;
     sessionData.camera = camera;
     sessionData.cameraStart = cameraStart;
-    entityManager.AddComponent(session, sessionData);
+    entities.AddComponent(session, sessionData);
 
-    // Add all systems
-    const auto showPause = [](ECSEngine::EngineView<GAME_COMPONENTS>* engineView) {
+    const auto showPause = [](Game::EngineView* engineView) {
         engineView->AddScene(CreatePauseScene(*engineView));
     };
 
-    sm.AddSystem(std::make_unique<Game::GameSceneSystem<GAME_COMPONENTS>>(showPause));
-    sm.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::InputSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::GravitySystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::MovementSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::CollisionSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::AnimationSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<Game::GameLogicSystem<GAME_COMPONENTS>>(assets, balance));
-    sm.AddSystem(std::make_unique<ECSEngine::CameraSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::SpriteSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<ECSEngine::SpawnSystem<GAME_COMPONENTS>>());
-    sm.AddSystem(std::make_unique<Game::OverlaySystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<Game::GameSceneSystem<GAME_COMPONENTS>>(showPause));
+    systems.AddSystem(std::make_unique<ECSEngine::CollisionLateSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::InputSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::GravitySystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::MovementSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::CollisionSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::AnimationSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<Game::GameLogicSystem<GAME_COMPONENTS>>(assets, balance));
+    // AI-assisted: update the camera after gameplay can reset its position on respawn.
+    systems.AddSystem(std::make_unique<ECSEngine::CameraSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::SpriteSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<ECSEngine::SpawnSystem<GAME_COMPONENTS>>());
+    systems.AddSystem(std::make_unique<Game::OverlaySystem<GAME_COMPONENTS>>());
 
     return scene;
 }
@@ -603,7 +618,7 @@ std::shared_ptr<Game::Scene> Game::CreateStartMenuScene(
     const auto input = entities.CreateEntity("start-menu-input");
     entities.AddComponent(input, ECSEngine::InputComponent{input});
 
-    const auto startGame = [](ECSEngine::EngineView<GAME_COMPONENTS>* engineView) {
+    const auto startGame = [](Game::EngineView* engineView) {
         engineView->AddScene(CreateGameScene(*engineView));
     };
     scene->GetSystemManager().AddSystem(

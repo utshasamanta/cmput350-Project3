@@ -361,6 +361,7 @@ public:
     }
 
 private:
+    // AI-assisted: restore movement and camera state when returning to spawn.
     bool RespawnPlayer(ECSEngine::EntityManager<Components...>& entities,
                        const GameSessionComponent& session) {
         const auto playerID = session.player;
@@ -689,6 +690,7 @@ private:
         }
     }
 
+    // AI-assisted: spawn on a solid surface close to the player's height.
     float FindEnemySpawnFloor(ECSEngine::EntityManager<Components...>& entities,
                               float centerX, float playerFeetY) {
         float floorY = playerFeetY;
@@ -746,29 +748,27 @@ private:
                              ECSEngine::EntityID playerID) {
         const auto playerPosition =
             entities.template GetComponent<ECSEngine::LocationComponent>(playerID).loc;
-        // AI-assisted: aim at the player and enemy centers so sprite sizes do not shift the target.
-        const auto playerBox = entities.template HasComponent<ECSEngine::CollisionComponent>(playerID)
-                                   ? GetWorldBox(entities, playerID)
-                                   : ECSEngine::Rect{playerPosition, 0.0f, 0.0f};
-        const float playerCenterX = playerBox.topLeft.x + playerBox.width / 2.0f;
-        std::vector<ECSEngine::EntityID> ids;
-        for (const ECSEngine::Entity& entity : entities) {
-            const auto id = entity.GetID();
-            if (entities.IsValid(id) && entities.template HasComponent<EnemyComponent>(id)) {
-                ids.push_back(id);
-            }
+        // AI-assisted: use hitbox centers so sprite padding does not affect pursuit.
+        ECSEngine::Rect playerBox{playerPosition, 0.0f, 0.0f};
+        if (entities.template HasComponent<ECSEngine::CollisionComponent>(playerID)) {
+            playerBox = GetWorldBox(entities, playerID);
         }
-        for (const auto id : ids) {
-            auto& enemy = entities.template GetComponent<EnemyComponent>(id);
-            if (enemy.dead) {
+        const float playerCenterX = playerBox.topLeft.x + playerBox.width / 2.0f;
+
+        for (const auto& entity : entities) {
+            const auto id = entity.GetID();
+            auto* enemyComponent = entities.template FindComponent<EnemyComponent>(id);
+            if (enemyComponent == nullptr || enemyComponent->dead) {
                 continue;
             }
+            auto& enemy = *enemyComponent;
             auto& movement = entities.template GetComponent<ECSEngine::MovementComponent>(id);
             const auto position =
                 entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
-            const auto enemyBox = entities.template HasComponent<ECSEngine::CollisionComponent>(id)
-                                      ? GetWorldBox(entities, id)
-                                      : ECSEngine::Rect{position, 0.0f, 0.0f};
+            ECSEngine::Rect enemyBox{position, 0.0f, 0.0f};
+            if (entities.template HasComponent<ECSEngine::CollisionComponent>(id)) {
+                enemyBox = GetWorldBox(entities, id);
+            }
             const float enemyCenterX = enemyBox.topLeft.x + enemyBox.width / 2.0f;
             const float distance = playerCenterX - enemyCenterX;
             const float horizontalDistance = std::abs(distance);
@@ -809,10 +809,18 @@ private:
         }
     }
 
-    // AI-assisted: each vine advances with the same animation clock used by the renderer.
-    void UpdateVines(ECSEngine::EntityManager<Components...>& entities, ECSEngine::EntityID playerID) {
-        const auto* location = entities.template FindComponent<ECSEngine::LocationComponent>(playerID);
-        const auto* collision = entities.template FindComponent<ECSEngine::CollisionComponent>(playerID);
+    // AI-assisted: finish the visible attack and death animations before advancing.
+    void UpdateVines(ECSEngine::EntityManager<Components...>& entities,
+                     ECSEngine::EntityID playerID) {
+        const auto* location =
+            entities.template FindComponent<ECSEngine::LocationComponent>(playerID);
+        const auto* collision =
+            entities.template FindComponent<ECSEngine::CollisionComponent>(playerID);
+        const bool hasPlayerBox = location != nullptr && collision != nullptr;
+        const auto playerBox = hasPlayerBox ? GetWorldBox(entities, playerID) : ECSEngine::Rect{};
+        const float playerCenterX = playerBox.topLeft.x + playerBox.width / 2.0f;
+        const float playerFeetY = playerBox.topLeft.y + playerBox.height;
+
         std::vector<ECSEngine::EntityID> expired;
         for (const auto& entity : entities) {
             const auto id = entity.GetID();
@@ -824,16 +832,15 @@ private:
             const auto& animation = entities.template GetComponent<ECSEngine::AnimationComponent>(id);
             switch (vine->state) {
                 case VineState::Idle: {
-                    if (location == nullptr || collision == nullptr) {
+                    if (!hasPlayerBox) {
                         break;
                     }
-                    const auto root = entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
-                    const auto& box = collision->collisionBox;
-                    const float playerCenter = location->loc.x + box.topLeft.x + box.width / 2.0f;
-                    const float playerFeet = location->loc.y + box.topLeft.y + box.height;
-                    if (std::abs(playerCenter - root.x) <= vine->triggerRange &&
-                        playerFeet >= root.y - sprite.bounds.height - 100.0f &&
-                        playerFeet <= root.y + 48.0f) {
+                    const auto root =
+                        entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
+                    const bool withinReach = std::abs(playerCenterX - root.x) <= vine->triggerRange;
+                    const float upperLimit = root.y - sprite.bounds.height - 100.0f;
+                    const float lowerLimit = root.y + 48.0f;
+                    if (withinReach && playerFeetY >= upperLimit && playerFeetY <= lowerLimit) {
                         vine->state = VineState::Warning;
                         vine->framesLeft = vine->warningFrames;
                         sprite.tint = sf::Color(255, 105, 115);
@@ -872,6 +879,7 @@ private:
         }
     }
 
+    // AI-assisted: a projectile can hit the vine's base or its extended attack.
     bool HitVine(ECSEngine::EntityManager<Components...>& entities, ECSEngine::EntityID id,
                  const ECSEngine::Rect& projectileBox, int damage) {
         auto* vine = entities.template FindComponent<VineComponent>(id);
@@ -883,7 +891,9 @@ private:
         const auto& animation = entities.template GetComponent<ECSEngine::AnimationComponent>(id);
         const auto body = VineFrameBox(root, sprite, {{22.0f, 156.0f}, 84.0f, 100.0f});
         const auto attack = VineAttackBox(*vine, animation.currentFrame, root, sprite);
-        if (!Overlaps(projectileBox, body) && (!attack || !Overlaps(projectileBox, *attack))) {
+        const bool hitBase = Overlaps(projectileBox, body);
+        const bool hitExtension = attack && Overlaps(projectileBox, *attack);
+        if (!hitBase && !hitExtension) {
             return false;
         }
 
@@ -896,32 +906,40 @@ private:
         return true;
     }
 
-    void UpdateProjectiles(ECSEngine::EntityManager<Components...>& entities,
-                           GameSessionComponent& session) {
-        std::vector<ECSEngine::EntityID> ids;
-        for (const ECSEngine::Entity& entity : entities) {
-            const auto id = entity.GetID();
-            if (entities.IsValid(id) && entities.template HasComponent<ProjectileComponent>(id)) {
-                ids.push_back(id);
+    // AI-assisted cleanup: resolve wall collisions before checking targets.
+    static bool ProjectileHitsWall(ECSEngine::EntityManager<Components...>& entities,
+                                   ECSEngine::EntityID projectileID,
+                                   const ECSEngine::Rect& projectileBox) {
+        for (const auto& entity : entities) {
+            const auto wallID = entity.GetID();
+            const auto* collision =
+                entities.template FindComponent<ECSEngine::CollisionComponent>(wallID);
+            if (wallID != projectileID && collision != nullptr && collision->staticEntity &&
+                entities.template HasComponent<ECSEngine::LocationComponent>(wallID) &&
+                Overlaps(projectileBox, GetWorldBox(entities, wallID))) {
+                return true;
             }
         }
+        return false;
+    }
 
-        const bool powersUnlocked = entities.template GetComponent<PlayerComponent>(session.player).hasPowers;
-        struct Hit {
-            ECSEngine::EntityID projectile;
-            ECSEngine::EntityID enemy;
-            ECSEngine::Point2D position;
-        };
-        std::vector<Hit> hits;
+    void UpdateProjectiles(ECSEngine::EntityManager<Components...>& entities,
+                           GameSessionComponent& session) {
+        const bool powersUnlocked =
+            entities.template GetComponent<PlayerComponent>(session.player).hasPowers;
+        // AI-assisted cleanup defers entity creation and removal until collision checks finish.
+        std::vector<ECSEngine::Point2D> impactPositions;
         std::vector<ECSEngine::EntityID> expired;
         std::vector<ECSEngine::EntityID> defeated;
 
-        for (const auto projectileID : ids) {
-            if (!entities.IsValid(projectileID)) {
+        for (const auto& entity : entities) {
+            const auto projectileID = entity.GetID();
+            auto* projectileComponent =
+                entities.template FindComponent<ProjectileComponent>(projectileID);
+            if (projectileComponent == nullptr) {
                 continue;
             }
-            auto& projectile =
-                entities.template GetComponent<ProjectileComponent>(projectileID);
+            auto& projectile = *projectileComponent;
             --projectile.lifetime;
             if (projectile.lifetime <= 0) {
                 expired.push_back(projectileID);
@@ -934,31 +952,15 @@ private:
             const ECSEngine::Rect projectileBox{
                 location.loc, sprite.bounds.width, sprite.bounds.height};
 
-            bool blockedByWall = false;
-            for (const ECSEngine::Entity& entity : entities) {
-                const auto wallID = entity.GetID();
-                if (!entities.IsValid(wallID) || wallID == projectileID ||
-                    !entities.template HasComponent<ECSEngine::CollisionComponent>(wallID) ||
-                    !entities.template HasComponent<ECSEngine::LocationComponent>(wallID)) {
-                    continue;
-                }
-                const auto& wallCollision =
-                    entities.template GetComponent<ECSEngine::CollisionComponent>(wallID);
-                if (wallCollision.staticEntity &&
-                    Overlaps(projectileBox, GetWorldBox(entities, wallID))) {
-                    blockedByWall = true;
-                    break;
-                }
-            }
-            if (blockedByWall) {
+            if (ProjectileHitsWall(entities, projectileID, projectileBox)) {
                 expired.push_back(projectileID);
                 continue;
             }
 
-            for (const ECSEngine::Entity& entity : entities) {
-                const auto enemyID = entity.GetID();
+            for (const auto& target : entities) {
+                const auto enemyID = target.GetID();
                 if (powersUnlocked && HitVine(entities, enemyID, projectileBox, projectile.damage)) {
-                    hits.push_back({projectileID, enemyID, location.loc});
+                    impactPositions.push_back(location.loc);
                     expired.push_back(projectileID);
                     break;
                 }
@@ -973,7 +975,7 @@ private:
                     continue;
                 }
                 enemy.health -= projectile.damage;
-                hits.push_back({projectileID, enemyID, location.loc});
+                impactPositions.push_back(location.loc);
                 if (enemy.health <= 0) {
                     defeated.push_back(enemyID);
                 }
@@ -1018,8 +1020,8 @@ private:
                 entities.RemoveEntity(projectileID);
             }
         }
-        for (const auto& hit : hits) {
-            CreateImpactParticles(entities, mAssets, hit.position);
+        for (const auto& position : impactPositions) {
+            CreateImpactParticles(entities, mAssets, position);
         }
 
         DamagePlayerOnContact(entities, session);
@@ -1066,17 +1068,21 @@ private:
         for (const ECSEngine::Entity& entity : entities) {
             const auto id = entity.GetID();
             if (const auto* vine = entities.template FindComponent<VineComponent>(id)) {
-                if (vine->state == VineState::Attacking) {
-                    const auto root = entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
-                    const auto& sprite = entities.template GetComponent<ECSEngine::SpriteComponent>(id);
-                    const auto& animation = entities.template GetComponent<ECSEngine::AnimationComponent>(id);
-                    const auto attack = VineAttackBox(*vine, animation.currentFrame, root, sprite);
-                    if (attack && Overlaps(playerBox, *attack)) {
-                        // The staircase vine is an instant-fail obstacle.
-                        player.health = 5;
-                        RespawnPlayer(entities, session);
-                        break;
-                    }
+                if (vine->state != VineState::Attacking) {
+                    continue;
+                }
+                const auto root =
+                    entities.template GetComponent<ECSEngine::LocationComponent>(id).loc;
+                const auto& sprite =
+                    entities.template GetComponent<ECSEngine::SpriteComponent>(id);
+                const auto& animation =
+                    entities.template GetComponent<ECSEngine::AnimationComponent>(id);
+                // AI-assisted hitbox: only the extended attack frames can hit the player.
+                const auto attack = VineAttackBox(*vine, animation.currentFrame, root, sprite);
+                if (attack && Overlaps(playerBox, *attack)) {
+                    player.health = 5;
+                    RespawnPlayer(entities, session);
+                    break;
                 }
                 continue;
             }
@@ -1092,8 +1098,8 @@ private:
         }
     }
 
-    // AI-assisted: vines and regular contact damage share hurt frames and invulnerability.
-    bool ApplyPlayerDamage(ECSEngine::EntityManager<Components...>& entities,
+    // AI-assisted: enemy contact starts the hurt animation and invulnerability timer.
+    void ApplyPlayerDamage(ECSEngine::EntityManager<Components...>& entities,
                            const GameSessionComponent& session, int damage) {
         const auto playerID = session.player;
         auto& player = entities.template GetComponent<PlayerComponent>(playerID);
@@ -1102,23 +1108,9 @@ private:
         player.damageAnimationFrames = 12;
         player.attacking = false;
         SetAnimation(entities, playerID, mAssets, AnimationState::TakingDamage, true);
-        if (player.health > 0) {
-            return true;
-        }
-        player.health = 5;
-        RespawnPlayer(entities, session);
-        return false;
-    }
-
-    void GrabPlayer(ECSEngine::EntityManager<Components...>& entities,
-                    ECSEngine::EntityID playerID, float direction) {
-        constexpr int grabFrames = 10;
-        auto& input = entities.template GetComponent<ECSEngine::InputComponent>(playerID);
-        input.movementLockFrames = grabFrames;
-        input.releaseVelocity = {direction * 9.0f, -17.0f};
-        entities.template GetComponent<ECSEngine::MovementComponent>(playerID).velocity = {};
-        if (auto* gravity = entities.template FindComponent<ECSEngine::GravityComponent>(playerID)) {
-            gravity->disabledTimer = grabFrames - 1;
+        if (player.health <= 0) {
+            player.health = 5;
+            RespawnPlayer(entities, session);
         }
     }
 

@@ -1,0 +1,280 @@
+Suggested project review prompts
+
+01. Prompt
+
+- so what exactly are we changing from project 2? im kinda confused
+
+02. Prompt
+
+- wait so is the ecsengine basically becoming a scene now?
+
+03. Prompt
+
+- why are we using shared ptr here instead of unique ptr
+
+04. Prompt
+
+- how does the pause scene work tho? does the gameplay scene still run underneath?
+
+05. Prompt
+
+- whats the point of having mNewScenes and mScenes separately
+
+06. Prompt
+
+- can u explain what SceneView does in simple terms
+
+07. Prompt
+
+- how do i prevent the player from moving when the pause menu is open?
+
+08. Prompt
+
+- do i need to change all my systems from project 2 now??
+
+09. Prompt
+
+- why are we passing both engine and scene in Run
+
+10. Prompt
+
+- does the order i add the systems matter?
+
+11. Prompt
+
+- what happens if i pop a scene while a system is still runnning
+
+12. Prompt
+
+- how do i check if theres a memory leak here
+
+13. Prompt
+
+- i dont really understand what prof means by storing everything in one texture
+
+14. Prompt
+
+- so basically we are combining all the pngs into one big image?
+
+15. Prompt
+
+- how do i know where to put the next sprite without overlapping the previous one
+
+16. Prompt
+
+- what if the image doesnt fit in the current row?
+
+17. Prompt
+
+- wait wouldnt resizing the texture mess up all the sprites that are already using it
+
+18. Prompt
+
+- whats the difference between texture coordinates and world coordinates again
+
+19. Prompt
+
+- can u explain the logic without giving me the entire implementation
+
+20. Prompt
+
+- what exactly is a vertex array and why is it faster
+
+21. Prompt
+
+- why do we need 6 vertices for something thats just a rectangle
+
+22. Prompt
+
+- how do i know which texture coordinates to assign to each vertex
+
+23. Prompt
+
+- im confused how we are drawing everything at once if some sprites have different shaders
+
+24. Prompt
+
+- would grouping by shaders mess up the order of the layers tho
+
+25. Prompt
+
+- why are we moving display() out of the sprite system?
+
+26. Prompt
+
+- how does parallax actually work mathematically
+
+27. Prompt
+
+- so if my camera moves by 100 how much should the background move
+
+28. Prompt
+
+- what would be good values for 3 different layers
+
+29. Prompt
+
+- why does my background look like its moving faster than my player
+
+30. Prompt
+
+- do i apply the parallax factor before or after the camera transformation?
+
+31. Prompt
+
+- how do i make the background repeat so theres no empty space when the player keeps moving
+
+32. Prompt
+
+- what exactly is glsl? is it a different programming language
+
+33. Prompt
+
+- whats the difference between fragment and vertex shaders
+
+34. Prompt
+
+- what does uniform mean here
+
+35. Prompt
+
+- i wanna make a stranger things inspired game what shaders would look good with it
+
+36. Prompt
+
+- how can i make certain objects have a red glowing effect without applying it to everything
+
+37. Prompt
+
+- how do i make the intensity of the glow change with time
+
+38. Prompt
+
+- does the shader manager own the shader or just give us a reference to it?
+
+39. Prompt
+
+- how do i switch between idle and walking animations
+
+40. Prompt
+
+- should i store the animation stuff in spritecomponent or make a seperate component
+
+41. Prompt
+
+- how do i use delta time here so it doesnt depend on fps
+
+42. Prompt
+
+- what if my player changes directions while the animation is still playing
+
+43. Prompt
+
+- how do i flip the sprite without having another png for the opposite direction
+
+44. Prompt
+
+- wouldnt changing the spriteid every frame restart the animation?
+
+45. Prompt
+
+- i wanna add those floating red particles like in the upside down how should i approach this
+
+46. Prompt
+
+- do the particles need to be seperate entities in ecs
+
+47. Prompt
+
+- how do i make the particles slowly fade away
+
+48. Prompt
+
+- would having too many particles cause performance issues?
+
+49. Prompt
+
+- how should i handle the lifetime of each particle
+
+50. Prompt
+
+- can i reuse my movement system for particles instead of creating another system
+
+51. Prompt
+
+- i want the game to look like the upside down from stranger things but its a 2d platformer
+
+52. Prompt
+
+- what mechanics can we add so its not just a basic platformer
+
+53. Prompt
+
+- how do we make 5 mins of unique gameplay without making a massive map
+
+54. Prompt
+
+- i wanna make the platforms look like stairs using seperate square tiles
+
+55. Prompt
+
+- what size should my sprites be if i want the entire game to have a consistent pixel art style
+
+56. Prompt
+
+- what kind of enemies would fit the theme
+
+57. Prompt
+
+- how can i make the level progressively harder without making it annoying to play
+
+58. Prompt
+
+- how do i check if my code has memory leaks in cpp
+
+59. Prompt
+
+- whats the difference between a dangling pointer and a memory leak
+
+60. Prompt
+
+- can u explain why vector reallocation invalidates references again
+
+61. Prompt
+
+- how do i make sure this compiles on the lab machines since im using a mac
+
+62. Prompt
+
+- what edge cases should i test for the scene manager
+
+63. Prompt
+
+- how can i check if batching the sprites actually improved performance
+
+64. Prompt
+
+- what happens to all the entities and resources when i pop a scene
+
+65. Prompt
+
+- can u review my code and tell me if theres any issues without rewriting it
+
+66. Prompt
+
+- is there anything unnecessarily complicated here
+
+67. Prompt
+
+- can u explain this function line by line im still confused about the pointers
+
+68. Prompt
+
+- what parts of my resource managers should i document
+
+69. Prompt
+
+- write the AI Logs and about.txt
+70. Prompt
+
+- 

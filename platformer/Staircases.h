@@ -34,6 +34,7 @@ inline constexpr std::array<Staircase, 1> kStaircases{{
     {256.0f, {1, 2, 3, 4}, 128.0f, {4, 3, 2, 1}, 352.0f, 18, 3, 30},
 }};
 
+// AI-assisted terrain generation draws individual tiles with one solid collider per column.
 template <typename... Components>
 void CreateStairSide(ECSEngine::EntityManager<Components...>& entities, const GameAssets& assets,
                      float x, const std::array<int, 4>& heights) {

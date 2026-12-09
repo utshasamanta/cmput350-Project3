@@ -24,7 +24,7 @@ inline std::optional<ECSEngine::Rect> VineAttackBox(const VineComponent& vine, s
     if (vine.state != VineState::Attacking) {
         return std::nullopt;
     }
-    // The middle frames cover the visible extension and retraction of the vine.
+    // AI-assisted hitboxes follow the visible extension and retraction of the vine.
     switch (frame) {
         case 1: return VineFrameBox(root, sprite, {{36.0f, 82.0f}, 76.0f, 72.0f});
         case 2: return VineFrameBox(root, sprite, {{32.0f, 45.0f}, 82.0f, 90.0f});

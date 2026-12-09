@@ -137,6 +137,7 @@ public:
             batch.clear();
         };
 
+        // AI-assisted batching preserves layer order and splits draws when shader settings change.
         for (const auto& item : items) {
             if (batch.getVertexCount() > 0 &&
                 (item.shader != batchShader || item.shaderRegion != batchRegion)) {
