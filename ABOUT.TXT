@@ -68,7 +68,7 @@ The game was successfully built and tested on macOS.
 
 ## Resources and AI Usage
 
-The project uses the CMPUT 350 starter code and SFML 3.1.0. The game setting and characters are inspired by Stranger Things.
+The project uses the CMPUT 350 starter code and SFML 3.1.0. The setting, characters and custom sprites draw inspiration from the Netflix series *Stranger Things*. We generated the custom sprites by prompting ChatGPT.
 
 OpenAI Codex was used to assist with implementation, debugging, testing and documentation. AI-assisted code is identified in the relevant source files. The prompts used throughout development are documented in AI-LOG.txt.
 
