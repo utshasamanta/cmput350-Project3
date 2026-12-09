@@ -41,7 +41,7 @@ SpriteID SpriteManager::RegisterTexture(const std::string& texturePath, const Re
         return existing->second;
     }
 
-    // AI-assisted: load each PNG once and cache it after a successful read.
+
     auto source = mSourceImages.find(texturePath);
     if (source == mSourceImages.end()) {
         sf::Image image;

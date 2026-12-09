@@ -123,14 +123,13 @@ public:
         return GetComponentStorage<T>().mStorage[storageIndex];
     }
 
-    // AI-assisted: check which component types this manager can store.
+
     template <typename T>
     static constexpr bool SupportsComponent() {
         return GetComponentIndex<T>() != kNullComponent;
     }
 
-    // AI-assisted: a missing component returns nullptr, including unregistered types.
-    // A returned pointer can be invalidated by changes to that type's storage.
+
     template <typename T>
     T* FindComponent(EntityID entity) {
         constexpr size_t componentIndex = GetComponentIndex<T>();

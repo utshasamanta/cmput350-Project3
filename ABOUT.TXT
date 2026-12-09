@@ -24,14 +24,18 @@ From the repository root, use CMake 3.28 or later.
 
 ## Controls
 
-- Enter — Start the game or return to the menu after winning
+- Enter — Start the game from the main menu or return after winning
+- Esc — Exit from the main menu
 - A/D or Left/Right — Move
 - Space or Z — Jump
 - Down — Drop through one-way platforms
 - C — Dash
 - F — Use telekinetic powers after collecting Eggos
 - E — Interact with the portal
-- P or Esc — Pause or resume
+- R — Respawn at the starting point during gameplay and reset unfinished combat encounters
+- Esc — Pause during gameplay
+- R — Resume from the pause menu
+- Esc — Return to the main menu from the pause menu
 
 ## Build and Testing
 

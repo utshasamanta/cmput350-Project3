@@ -5,7 +5,7 @@
 
 namespace ECSEngine {
 
-// AI-assisted: bind the atlas sampler and record which shaders require per-region uniforms.
+
 ShaderID ShaderManager::RegisterFragmentShader(const std::string& path,
                                                bool usesCurrentTexture) {
     return RegisterFragmentShader(path, usesCurrentTexture ? ShaderTextureMode::Atlas

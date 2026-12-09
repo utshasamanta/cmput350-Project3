@@ -34,7 +34,7 @@ inline bool Pressed(const ECSEngine::InputComponent& input, unsigned int key) {
 }
 
 inline bool PausePressed(const ECSEngine::InputComponent& input) {
-    return Pressed(input, ECSEngine::Key::P) || Pressed(input, ECSEngine::Key::Escape);
+    return Pressed(input, ECSEngine::Key::Escape);
 }
 
 template <typename... Components>
@@ -330,6 +330,12 @@ public:
             return ECSEngine::kContinue;
         }
         ++session.playFrames;
+        if (const auto* input = entities.template FindComponent<ECSEngine::InputComponent>(
+                session.player);
+            input != nullptr && Pressed(*input, ECSEngine::Key::R)) {
+            RespawnPlayer(entities, session);
+            return ECSEngine::kContinue;
+        }
         if (RespawnFallenPlayer(entities, session)) {
             return ECSEngine::kContinue;
         }
@@ -1224,7 +1230,7 @@ public:
         } else if (scene.mode == ECSEngine::SceneMode::Playing) {
             DrawText(*window, "WASD ARROWS MOVE  SPACE JUMP  DOWN DROP", 16.0f, 14.0f, 1,
                      sf::Color(220, 230, 255));
-            DrawText(*window, "F POWER  C DASH  E PORTAL  P OR ESC TO PAUSE", 16.0f, 32.0f, 1,
+            DrawText(*window, "F POWER  C DASH  E PORTAL  R RESPAWN  ESC PAUSE", 16.0f, 32.0f, 1,
                      sf::Color(170, 190, 225));
 
             bool hasPowers = false;

@@ -21,7 +21,6 @@ public:
             return kContinue;
         }
 
-        // AI-assisted: skip entities that have no active animation.
         for (const Entity& entity : entities) {
             auto* animation = entities.template FindComponent<AnimationComponent>(entity.GetID());
             if (animation == nullptr || !animation->playing || animation->frameCount == 0) {

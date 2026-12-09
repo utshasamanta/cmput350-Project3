@@ -7,7 +7,7 @@
 
 namespace ECSEngine {
 
-// AI-assisted: restore the entity's starting position and reset its physics state.
+
 template <typename... Components>
 bool RespawnEntity(EntityManager<Components...>& entities, EntityID id) {
     const auto* respawn = entities.template FindComponent<RespawnComponent>(id);
@@ -20,7 +20,7 @@ bool RespawnEntity(EntityManager<Components...>& entities, EntityID id) {
     if (auto* movement = entities.template FindComponent<MovementComponent>(id)) {
         movement->velocity = {0.0f, 0.0f};
     }
-    // AI-assisted: respawning during a grab cancels its pending release impulse.
+
     if (auto* input = entities.template FindComponent<InputComponent>(id);
         input != nullptr && input->movementLockFrames > 0) {
         input->movementLockFrames = 0;

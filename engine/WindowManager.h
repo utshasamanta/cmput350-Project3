@@ -15,6 +15,7 @@ public:
     WindowManager(unsigned int width, unsigned int height, const std::string& title);
     ~WindowManager() = default;
     std::shared_ptr<sf::RenderWindow> GetWindow() const;
+
     // AI-assisted: these bounds describe the drawing coordinates inside the viewport.
     Rect GetWindowBounds() const;
     void UpdateViewport();

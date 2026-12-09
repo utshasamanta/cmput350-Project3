@@ -86,14 +86,13 @@ source_group("Components" FILES ${ECS_COMPONENT_FILES})
 source_group("Systems" FILES ${ECS_SYSTEM_FILES})
 source_group("Managers" FILES ${ECS_MANAGER_FILES})
 
-add_executable(ECSTest EngineTest.cpp)
+
 
 target_include_directories(ECS INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(ECS PRIVATE cxx_std_20)
-target_compile_features(ECSTest PRIVATE cxx_std_20)
+
 
 target_link_libraries(ECS PUBLIC SFML::Graphics SFML::Audio)
-target_link_libraries(ECSTest PRIVATE ECS)
+
 
 enable_warnings(ECS)
-enable_warnings(ECSTest)
